@@ -31,7 +31,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ouc_common import DEST_DIR, append_log
+from ouc_common import DEST_DIR, append_log, openhop_urlopen
 
 PORT = int(os.environ.get("OUC_EXTRAS_PORT", "41993"))
 ALLOWED_ORIGINS = {"oc://renderer"}
@@ -112,7 +112,7 @@ def _download(url: str, dest: Path, sha256: str, size: int, base_done: int) -> N
     part = dest.with_suffix(dest.suffix + ".part")
     h = hashlib.sha256()
     req = urllib.request.Request(url, headers={"User-Agent": "openhop"})
-    with urllib.request.urlopen(req, timeout=60) as r, part.open("wb") as f:
+    with openhop_urlopen(req, timeout=60) as r, part.open("wb") as f:
         got = 0
         while True:
             chunk = r.read(1 << 20)
@@ -262,7 +262,7 @@ def site_icon(u: str) -> tuple[bytes, str] | None:
     for url in tries:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 openhop"})
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with openhop_urlopen(req, timeout=8) as r:
                 ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
                 data = r.read(1_000_001)
             if r.status == 200 and ctype.startswith("image/") and 64 < len(data) <= 1_000_000:

@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ouc_common import DEST_DIR, VERSION, append_log, opencode_db_path
+from ouc_common import DEST_DIR, VERSION, append_log, opencode_db_path, openhop_urlopen
 
 EXPLORE_URL = "https://openhop.cfd/api/explore"
 STATE_DIR = DEST_DIR / "explore"
@@ -74,7 +74,7 @@ def _call(method: str, path: str, body: dict | None = None, auth: bool = False, 
         headers["Authorization"] = f"Bearer {key}"
     try:
         req = urllib.request.Request(_base() + path, data=data, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with openhop_urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_ANSWER + 1)
     except urllib.error.HTTPError as exc:
         try:
@@ -143,7 +143,7 @@ def popular() -> dict:
     try:
         req = urllib.request.Request("https://openhop.cfd/api/rank/board?period=week",
                                      headers={"User-Agent": f"openhop/{VERSION}", "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with openhop_urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read(MAX_ANSWER).decode("utf-8"))
         models = ((data or {}).get("community") or {}).get("models") or []
         out = {"ok": True, "models": [{"id": str(m.get("id", ""))[:80], "tokens": int(m.get("tokens", 0) or 0)}

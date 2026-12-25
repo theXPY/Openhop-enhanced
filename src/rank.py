@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ouc_common import DEST_DIR, GUARD_STATE_FILE, VERSION, append_log, opencode_db_path
+from ouc_common import DEST_DIR, GUARD_STATE_FILE, VERSION, append_log, opencode_db_path, openhop_urlopen
 
 RANK_URL = "https://openhop.cfd/api/rank"
 RANK_DIR = DEST_DIR / "rank"
@@ -143,7 +143,7 @@ def _call(method: str, path: str, body: dict | None = None, auth: bool = True, t
     url = _base() + path
     try:
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with openhop_urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_ANSWER + 1)
     except urllib.error.HTTPError as exc:
         try:

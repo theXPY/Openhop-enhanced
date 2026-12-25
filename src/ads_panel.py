@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from ouc_common import DEST_DIR, VERSION, append_log
+from ouc_common import DEST_DIR, VERSION, append_log, openhop_urlopen
 
 ADS_BASE = "https://ads.openhop.cfd"
 KEY_FILE = DEST_DIR / "ads_key.txt"
@@ -59,7 +59,7 @@ def panel_url(es: bool, timeout: float = 10.0, key_path: Path | None = None) -> 
         req = urllib.request.Request(base + "/api/ads/login/app", data=body, method="POST",
                                      headers={"User-Agent": f"openhop/{VERSION}", "Content-Type": "application/json",
                                               "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with openhop_urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read(4096).decode("utf-8") or "{}")
         url = str(data.get("url") or "")
         # Only ever the panel on our own site.

@@ -328,6 +328,8 @@ def _register_worker_tasks() -> tuple[bool, str]:
         (TASK_KEEPER, "warp_keeper.py", "keeper"),
         (TASK_GUARD, "zen_guard.py", "guard"),
     ):
+        if _task_is_current(tn, flag):
+            continue
         if pyw and (SCRIPTS_DIR / script_name).is_file():
             exe, ps_arg = pyw, f"'\"{SCRIPTS_DIR / script_name}\"'"
         else:
@@ -338,10 +340,11 @@ def _register_worker_tasks() -> tuple[bool, str]:
             f"$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
             f"-StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 "
             f"-RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew;"
-            f"Unregister-ScheduledTask -TaskName '{tn}' -Confirm:$false -ErrorAction SilentlyContinue;"
-            f"Register-ScheduledTask -TaskName '{tn}' -Action $a -Trigger $t -Settings $s | Out-Null"
+            f"Register-ScheduledTask -TaskName '{tn}' -Action $a -Trigger $t -Settings $s -Force | Out-Null"
         )
-        res = run_hidden(["powershell.exe", "-NoProfile", "-Command", ps], timeout=12.0)
+        # Register-ScheduledTask can take 10-30s on a cold or busy machine (Defender scanning PowerShell),
+        # so don't give up at 12s: that left the stale sign-in tasks in place.
+        res = run_hidden(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=60.0)
         if res.returncode != 0:
             return False, L(f"Couldn't set up the sign-in tasks: {(res.stderr or '').strip()}",
                             f"No se pudieron crear las tareas de inicio de sesión: {(res.stderr or '').strip()}")
@@ -492,7 +495,19 @@ def _deploy_scripts_and_shims() -> dict[str, str]:
     for fname in _WORKER_FILES:
         src = src_dir / fname
         if src.is_file():
-            shutil.copy2(src, SCRIPTS_DIR / fname)
+            # Atomic deploy: a worker may already be importing scripts while the app starts, and
+            # shutil.copy2 truncates the destination first. A half-copied tor_manager.py cached as
+            # an empty module breaks the keeper's proxy/WireGuard imports until it is restarted.
+            dst = SCRIPTS_DIR / fname
+            tmp = SCRIPTS_DIR / f"{fname}.{os.getpid()}.tmp"
+            try:
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dst)
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     # Frozen: the shims must call openhop.exe (a user's PC may have no Python at all, and a shim pointing inside
     # PyInstaller's temp folder dies with the app). From source: the Python that is running this file.

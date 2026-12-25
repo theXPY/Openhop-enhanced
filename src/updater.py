@@ -27,7 +27,18 @@ import time
 import urllib.request
 from pathlib import Path
 
-from ouc_common import DEST_DIR, VERSION, L, append_log
+from ouc_common import DEST_DIR, VERSION, L, append_log, openhop_urlopen
+
+# This shop is built from the modified source folder. The public installer does not include these local
+# fixes (VPN guard wiring, custom-proxy handling, @opencode-aidesktop detection, proxied API fallback),
+# so an official auto-update would silently replace them with a build that lacks them. Local builds
+# therefore report themselves as current and never replace themselves. Set
+# OPENHOP_ALLOW_OFFICIAL_UPDATE=1 to opt back into official auto-updates.
+CUSTOM_BUILD = True
+
+
+def _official_updates_blocked() -> bool:
+    return CUSTOM_BUILD and not os.environ.get("OPENHOP_ALLOW_OFFICIAL_UPDATE")
 
 LATEST_URL = "https://openhop.cfd/latest.json"
 ALLOWED_PREFIX = "https://openhop.cfd/"
@@ -112,7 +123,7 @@ def _opener():
 
 def _get(url: str, timeout: float):
     req = urllib.request.Request(url, headers={"User-Agent": f"openhop/{VERSION}", "Cache-Control": "no-cache"})
-    return _opener().open(req, timeout=timeout)
+    return openhop_urlopen(req, timeout=timeout)
 
 
 def _read_staged() -> dict:
@@ -130,7 +141,7 @@ def state() -> dict:
     with _lock:
         s = dict(_state)
     staged = _read_staged()
-    if staged and staged.get("sha256") != own_sha():
+    if staged and not _official_updates_blocked() and staged.get("sha256") != own_sha():
         s["ready"] = True
         s["available"] = True
         s["latest"] = s.get("latest") or staged.get("version", "")
@@ -163,6 +174,10 @@ def check(download: bool = True) -> dict:
             newer = sha != mine and _vtuple(latest) >= _vtuple(VERSION)
         else:
             newer = _vtuple(latest) > _vtuple(VERSION)
+        if newer and _official_updates_blocked():
+            _log(f"official update {latest} ignored: local source build keeps its own fixes "
+                 f"(set OPENHOP_ALLOW_OFFICIAL_UPDATE=1 to accept it)")
+            newer = False
         with _lock:
             _state.update({"checked": int(time.time()), "latest": latest, "available": newer, "error": ""})
         if not newer:
@@ -303,6 +318,11 @@ def install(args: list[str] | None = None) -> tuple[bool, str]:
     if not frozen():
         return False, L("Updates install themselves only in the openhop exe.",
                         "Las actualizaciones solo se instalan solas en el exe de openhop.")
+    if _official_updates_blocked():
+        return False, L("This openhop was built from the local source with its own fixes, so official updates "
+                        "won't replace it. Rebuild from source to update it.",
+                        "Este openhop se compiló desde el código local con sus propios arreglos, así que las "
+                        "actualizaciones oficiales no lo reemplazarán. Recompílalo para actualizarlo.")
     staged = _read_staged()
     if not staged or staged.get("sha256") == own_sha():
         return False, L("There's no downloaded update to install.", "No hay ninguna actualización descargada que instalar.")
@@ -349,7 +369,7 @@ def install(args: list[str] | None = None) -> tuple[bool, str]:
 def install_on_start(args: list[str]) -> bool:
     """At startup: if a verified update is waiting, install it and return True (the caller exits)."""
     try:
-        if not frozen() or os.environ.get("OPENHOP_NO_AUTOUPDATE"):
+        if not frozen() or os.environ.get("OPENHOP_NO_AUTOUPDATE") or _official_updates_blocked():
             return False
         staged = _read_staged()
         if not staged or staged.get("sha256") == own_sha():

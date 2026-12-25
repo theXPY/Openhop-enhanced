@@ -31,7 +31,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-from ouc_common import DEST_DIR, VERSION, append_log
+from ouc_common import DEST_DIR, VERSION, append_log, openhop_urlopen
 
 NOTICES_URL = "https://openhop.cfd/api/notices/live"
 LEGACY_NOTICES_URL = "https://openhop.cfd/api/notices"
@@ -268,7 +268,7 @@ def next_wait(ok: bool, fails: int, hint: int = REFRESH_EVERY, rand: float | Non
 
 def _download(url: str, timeout: float, limit: int = MAX_BYTES, extra: dict | None = None) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": f"openhop/{VERSION}", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with openhop_urlopen(req, timeout=timeout) as resp:
         if resp.status != 200 or urlsplit(resp.geturl())[:2] != urlsplit(url)[:2]:
             raise ValueError(f"unexpected answer ({resp.status})")
         body = resp.read(limit + 1)
@@ -291,7 +291,7 @@ def _turbo_since() -> int:
         return -1
 
 
-def fetch(timeout: float = 10.0) -> bool:
+def fetch(timeout: float = 15.0) -> bool:
     """Try live notices first, then the static copy. Keep the cache if both fail.
     The live answer also brings the Turbo list when Turbo is on (one request instead of two)."""
     since = _turbo_since()

@@ -191,8 +191,18 @@ def _integrity(data: bytes) -> dict:
 
 # ---------------------------------------------------------------------------------------------- finding OpenCode
 def desktop_dir() -> Path | None:
-    for d in (LOCAL_APPDATA / "Programs" / "ai.opencode.desktop", LOCAL_APPDATA / "Programs" / "OpenCode",
-              Path(r"C:\Program Files\OpenCode"), Path(r"C:\Program Files\ai.opencode.desktop")):
+    try:
+        from ouc_common import find_opencode_desktop
+        found = find_opencode_desktop()
+        if found:
+            d = Path(found).parent
+            if (d / "resources" / "app.asar").is_file() and (d / "OpenCode.exe").is_file():
+                return d
+    except Exception:
+        pass
+    for d in (LOCAL_APPDATA / "Programs" / "ai.opencode.desktop", LOCAL_APPDATA / "Programs" / "@opencode-aidesktop",
+              LOCAL_APPDATA / "Programs" / "OpenCode", Path(r"C:\Program Files\OpenCode"),
+              Path(r"C:\Program Files\ai.opencode.desktop")):
         if (d / "resources" / "app.asar").is_file() and (d / "OpenCode.exe").is_file():
             return d
     return None

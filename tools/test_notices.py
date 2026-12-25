@@ -77,7 +77,7 @@ def serve_response(replies):
         if isinstance(response, Exception):
             raise response
         return response
-    return patch.object(notices.urllib.request, "urlopen", side_effect=open_url)
+    return patch.object(notices, "openhop_urlopen", side_effect=open_url)
 
 
 with serve_response({live: Reply(live, live_data)}):

@@ -74,6 +74,11 @@ sys.modules["auto_resume"] = ar_mod
 
 import zen_guard as g  # noqa: E402
 import proxy_chain as pc  # noqa: E402
+# Safety: never let an in-process test runner touch the real %LOCALAPPDATA%\openhop settings/state.
+if not str(pc.EGRESS_CONFIG_FILE).lower().startswith(str(fake).lower()):
+    raise SystemExit(f"test_vpn_guard: refusing to use real config {pc.EGRESS_CONFIG_FILE}")
+if not str(g.GUARD_LOG_FILE).lower().startswith(str(fake).lower()):
+    raise SystemExit(f"test_vpn_guard: refusing to use real guard log {g.GUARD_LOG_FILE}")
 
 MODE = ["vpn"]
 VERDICT = ["works"]

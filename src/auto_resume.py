@@ -19,7 +19,15 @@ _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from ouc_common import GUARD_DIR, LANE_DIR, SERVICE_PROXY_PORT, _is_desktop_exe, find_opencode_cli, opencode_db_path
+from ouc_common import (
+    GUARD_DIR,
+    LANE_DIR,
+    SERVICE_PROXY_PORT,
+    _is_desktop_exe,
+    find_opencode_cli,
+    find_opencode_clis,
+    opencode_db_path,
+)
 
 AUTO_RESUME_FLAG = LANE_DIR / "auto_resume.flag"
 
@@ -211,17 +219,69 @@ def session_id_in(line: str) -> str:
     return m.group(1) if m else ""
 
 
-def _session_directory(session_id: str) -> str:
-    db_path = opencode_db_path()
+def _all_chat_dbs() -> list[Path]:
+    """Every OpenCode chat database in its data folder, the most recently used one first.
+
+    Several OpenCode installs (official Desktop, other channels/forks) can be used side by side, each with
+    its own database (opencode.db, opencode-stable.db, opencode-local.db, …) in the same folder.
+    """
+    import ouc_common as _oc
+    found: list[Path] = []
+    candidates: list[Path] = []
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=3.0)
+        candidates = [p for p in _oc.OPENCODE_DATA_DIR.glob("opencode*.db") if p.is_file()]
+    except Exception:
+        pass
+
+    def fresh(p: Path) -> float:
         try:
-            row = conn.execute("SELECT directory FROM session_v2 WHERE id = ?", (session_id,)).fetchone()
+            t = p.stat().st_mtime
+            wal = p.with_name(p.name + "-wal")
+            if wal.is_file():
+                t = max(t, wal.stat().st_mtime)
+            return t
+        except OSError:
+            return 0.0
+
+    try:
+        candidates.sort(key=fresh, reverse=True)
+    except Exception:
+        pass
+    for p in [opencode_db_path(), *candidates]:
+        try:
+            if p.is_file() and p not in found:
+                found.append(p)
+        except OSError:
+            pass
+    return found
+
+
+def _session_in_db(db: Path, session_id: str) -> bool:
+    if not session_id or not db.is_file():
+        return False
+    try:
+        conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3.0)
+        try:
+            return conn.execute("SELECT 1 FROM session_v2 WHERE id = ?", (session_id,)).fetchone() is not None
         finally:
             conn.close()
-        return str(row[0] or "") if row else ""
     except Exception:
-        return ""
+        return False
+
+
+def _session_directory(session_id: str) -> str:
+    for db_path in _all_chat_dbs():
+        try:
+            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=3.0)
+            try:
+                row = conn.execute("SELECT directory FROM session_v2 WHERE id = ?", (session_id,)).fetchone()
+            finally:
+                conn.close()
+            if row:
+                return str(row[0] or "")
+        except Exception:
+            continue
+    return ""
 
 
 # A 'continue' process older than this has long finished its job: 'opencode run' stays open after the chat
@@ -291,22 +351,24 @@ def _guard_log(msg: str) -> None:
 def continue_arrived(session_id: str, since_ms: float) -> bool | None:
     """True when the chat got a new user message after since_ms, False when it didn't, None when we can't tell
     (no database, or this chat isn't in it: then openhop isn't reading the database OpenCode really uses)."""
-    db = opencode_db_path()
-    if not db.is_file():
+    dbs = _all_chat_dbs()
+    if not dbs:
         return None
-    try:
-        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3.0)
+    for db in dbs:
         try:
-            if not con.execute("SELECT 1 FROM session_v2 WHERE id = ?", (session_id,)).fetchone():
-                return None
-            row = con.execute(
-                "SELECT 1 FROM session_message WHERE session_id = ? AND type = 'user' AND time_created >= ? LIMIT 1",
-                (session_id, int(since_ms))).fetchone()
-        finally:
-            con.close()
-        return bool(row)
-    except Exception:
-        return None
+            con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3.0)
+            try:
+                if not con.execute("SELECT 1 FROM session_v2 WHERE id = ?", (session_id,)).fetchone():
+                    continue
+                row = con.execute(
+                    "SELECT 1 FROM session_message WHERE session_id = ? AND type = 'user' AND time_created >= ? LIMIT 1",
+                    (session_id, int(since_ms))).fetchone()
+                return bool(row)
+            finally:
+                con.close()
+        except Exception:
+            continue
+    return None
 
 
 def _log_reason(path: Path) -> str:
@@ -416,12 +478,76 @@ def _resume_cli() -> tuple[str | None, str]:
     return cli, ""
 
 
+_CLI_DB_CACHE: dict[str, Path | None] = {}
+
+
+def _cli_db_path(cli: str) -> Path | None:
+    """The chat database a given OpenCode CLI uses, asked from the CLI itself (`<cli> debug paths`)."""
+    if cli in _CLI_DB_CACHE:
+        return _CLI_DB_CACHE[cli]
+    db: Path | None = None
+    try:
+        kwargs = {"capture_output": True, "text": True, "errors": "replace", "timeout": 8.0,
+                  "stdin": subprocess.DEVNULL}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = 0x08000000
+        res = subprocess.run([cli, "debug", "paths"], **kwargs)
+        for line in (res.stdout or "").splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0].lower() == "db":
+                raw = parts[1].strip().strip('"')
+                if raw:
+                    db = Path(raw)
+                    break
+    except Exception:
+        db = None
+    _CLI_DB_CACHE[cli] = db
+    return db
+
+
+def _cli_for_session(session_id: str) -> tuple[str | None, str]:
+    """The OpenCode CLI whose own chat database holds session_id (or (None, why not)).
+
+    Several OpenCode installs/channels can run side by side, each with its own chat database. Handing a
+    session id to another install doesn't continue that chat: 'opencode run --session <id>' creates a brand
+    new chat called 'continue' when the id isn't in its database (seen: dozens of new chats in a minute).
+    """
+    try:
+        clis = find_opencode_clis()
+    except Exception:
+        clis = []
+    if not clis:
+        cli, reason = _resume_cli()
+        if not cli:
+            return None, reason
+        if any(_session_in_db(db, session_id) for db in _all_chat_dbs()):
+            return cli, ""
+        return None, f"chat {session_id[:12]}… isn't in OpenCode's database"
+    mapped = False
+    fallback = None
+    for cli in clis:
+        db = _cli_db_path(cli)
+        if db is None:
+            fallback = fallback or cli
+            continue
+        mapped = True
+        if _session_in_db(db, session_id):
+            return cli, ""
+    if not mapped and fallback:
+        # This CLI couldn't say which database it uses (older build or a test double): only trust the chat
+        # databases openhop can read, so an unknown id is still never passed on.
+        if any(_session_in_db(db, session_id) for db in _all_chat_dbs()):
+            return fallback, ""
+    return None, f"chat {session_id[:12]}… isn't in any OpenCode CLI's database"
+
+
 def resume_sessions(session_ids: list[str], _retry: bool = False) -> tuple[int, list[str]]:
     """Send 'continue' to each listed session through OpenCode's background service.
 
     'opencode run --session <id>' talks to the same background service OpenCode Desktop uses, so every
     tab that hit the limit carries on (not just the one in front), and the Desktop window updates by itself.
-    Whether it really arrived is checked in the background (see _verify).
+    Each chat goes to the CLI that owns its database (see _cli_for_session), and whether it really arrived
+    is checked in the background (see _verify).
     """
     targets = dict.fromkeys(sid for sid in session_ids if sid)
     oc, reason = _resume_cli()
@@ -435,9 +561,14 @@ def resume_sessions(session_ids: list[str], _retry: bool = False) -> tuple[int, 
     except OSError:
         pass
     for sid in targets:
+        cli, why = _cli_for_session(sid)
+        if not cli:
+            _save_result(sid, False, why)
+            notes.append(f"{sid[:12]}…: {why}")
+            continue
         directory = _session_directory(sid)
         cwd = directory if (directory and os.path.isdir(directory)) else None
-        _stop_stale_continue(oc, sid)
+        _stop_stale_continue(cli, sid)
         log_path = CONTINUE_DIR / f"{re.sub(r'[^A-Za-z0-9_]', '', sid)[:40]}.log"
         try:
             out = open(log_path, "wb")
@@ -451,7 +582,7 @@ def resume_sessions(session_ids: list[str], _retry: bool = False) -> tuple[int, 
             else:
                 kwargs["start_new_session"] = True
             since_ms = time.time() * 1000 - 1500
-            proc = subprocess.Popen([oc, "run", "--session", sid, "continue"], **kwargs)
+            proc = subprocess.Popen([cli, "run", "--session", sid, "continue"], **kwargs)
             _latest_job[sid] = since_ms
             jobs.append((sid, proc, since_ms, log_path, _retry))
             sent += 1
@@ -505,9 +636,14 @@ def resume_active_session(session_ids: list[str] | None = None) -> tuple[bool, s
     # Step 2: Attempt CLI session resume if a session exists
     if sess:
         sess_id, directory, title = sess
-        cmd = [oc, "run", "--session", sess_id, "continue"]
+        cli, why = _cli_for_session(sess_id)
+        if not cli:
+            _save_result(sess_id, False, why)
+            details.append(f"CLI resume skipped for session {sess_id[:8]}...: {why}")
+            return False, " · ".join(details)
+        cmd = [cli, "run", "--session", sess_id, "continue"]
         cwd = directory if (directory and os.path.isdir(directory)) else None
-        _stop_stale_continue(oc, sess_id)
+        _stop_stale_continue(cli, sess_id)
         try:
             kwargs = {"cwd": cwd, "close_fds": True, "env": _run_env()}
             if sys.platform == "win32":

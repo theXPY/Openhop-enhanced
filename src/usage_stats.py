@@ -22,7 +22,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ouc_common import DEST_DIR, GUARD_DIR, VERSION, append_log, opencode_db_path
+from ouc_common import DEST_DIR, GUARD_DIR, VERSION, append_log, opencode_db_path, openhop_urlopen
 
 USAGE_URL = "https://openhop.cfd/api/usage/day"
 USAGE_FILE = GUARD_DIR / "usage_days.json"
@@ -243,7 +243,7 @@ def _post(body: dict, timeout: float = 15.0) -> tuple[int, dict]:
         headers={"User-Agent": f"openhop/{VERSION}", "Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with openhop_urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read(4096).decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         try:

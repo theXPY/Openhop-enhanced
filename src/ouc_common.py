@@ -98,6 +98,7 @@ if IS_WINDOWS:
     )
     _OPENCODE_CANDIDATES = (
         LOCAL_APPDATA / "Programs" / "ai.opencode.desktop" / "resources" / "opencode-cli.exe",
+        LOCAL_APPDATA / "Programs" / "@opencode-aidesktop" / "resources" / "opencode-cli.exe",
         Path.home() / ".opencode" / "bin" / "opencode.exe",
         LOCAL_APPDATA / "opencode" / "opencode.exe",
         Path.home() / ".bun" / "bin" / "opencode.exe",
@@ -203,6 +204,65 @@ def run_hidden(
     )
 
 
+def local_proxy_open(timeout: float = 0.3, wait: float = 0.0) -> bool:
+    """True when openhop's own proxy (127.0.0.1:SERVICE_PROXY_PORT) is accepting connections.
+
+    wait: allow up to this many seconds for it to finish starting (at app start the notice/rank
+    fetch can race the keeper launching the proxy).
+    """
+    deadline = time.monotonic() + max(0.0, wait)
+    while True:
+        try:
+            import socket
+            with socket.create_connection(("127.0.0.1", SERVICE_PROXY_PORT), timeout=timeout):
+                return True
+        except Exception:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.15)
+
+
+def openhop_urlopen(req, timeout: float = 15.0, fallback_timeout: float | None = None):
+    """Open a request, falling back to openhop's local proxy when direct egress fails.
+
+    Direct is always tried first (update checks must still work when WARP/the proxy is down). When
+    WARP/VPN is isolated, unproxied TLS can be reset, so openhop's own service calls (updates,
+    notices, ranking, explore, usage, extras downloads) retry through 127.0.0.1:SERVICE_PROXY_PORT
+    instead of failing. Localhost requests and real HTTP answers (HTTPError) are never retried.
+    """
+    import urllib.error
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        return direct.open(req, timeout=timeout)
+    except urllib.error.HTTPError:
+        raise
+    except Exception as direct_exc:
+        try:
+            from urllib.parse import urlsplit
+            host = (urlsplit(req.full_url).hostname or "").lower()
+        except Exception:
+            host = ""
+        if host in ("127.0.0.1", "localhost", "::1"):
+            raise
+        # Workers (which host 127.0.0.1:41987) can still be starting right after launch; give them
+        # up to 12 s (notices/update calls have 15 s timeouts) before falling back to the direct error.
+        if not local_proxy_open(wait=min(12.0, max(0.0, timeout))):
+            raise
+        proxy_url = f"http://127.0.0.1:{SERVICE_PROXY_PORT}"
+        proxied = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+        retry = urllib.request.Request(
+            req.full_url,
+            data=req.data,
+            headers=dict(req.header_items()),
+            method=req.get_method(),
+        )
+        try:
+            return proxied.open(retry, timeout=fallback_timeout if fallback_timeout is not None else timeout)
+        except Exception as proxy_exc:
+            # Report the proxy error: it is the one that reflects the current egress path.
+            raise proxy_exc from direct_exc
+
+
 def find_warp_cli() -> str | None:
     """Locate Cloudflare warp-cli.exe."""
     env_bin = os.environ.get("OUC_WARP_BIN", "").strip()
@@ -217,11 +277,26 @@ def find_warp_cli() -> str | None:
     return None
 
 
-def find_opencode_cli() -> str | None:
-    """Locate the real opencode CLI binary, skipping wrapper shims."""
+def find_opencode_clis() -> list[str]:
+    """Every usable OpenCode CLI binary, best first (running ones, then usual install locations).
+
+    More than one can be installed at once (official OpenCode Desktop and a fork, different channels).
+    Each uses its own chat database (opencode.db, opencode-stable.db, opencode-local.db, …), so callers
+    that send a chat a message must pick the CLI whose database actually holds that chat.
+    """
+    found: list[str] = []
+
+    def add(path: Path | str) -> None:
+        try:
+            s = str(path)
+            if s and s not in found and _usable_opencode(s):
+                found.append(s)
+        except Exception:
+            pass
+
     env_bin = os.environ.get("OUC_REAL_BIN", "").strip()
     if env_bin and Path(env_bin).is_file():
-        return env_bin
+        return [env_bin]
 
     # 1. Check running processes first
     try:
@@ -230,14 +305,14 @@ def find_opencode_cli() -> str | None:
             try:
                 name = (p.info["name"] or "").lower()
                 exe = p.info["exe"] or ""
-                # OpenCode Desktop's own window is also "OpenCode.exe" (in ai.opencode.desktop\); that's the GUI,
-                # not the CLI, so only take the CLI binary from there (resources\opencode-cli.exe).
+                # OpenCode Desktop's own window is also "OpenCode.exe" (in ai.opencode.desktop\ or
+                # @opencode-aidesktop\); that's the GUI, not the CLI, so only take the CLI binary from
+                # there (resources\opencode-cli.exe).
                 parts = {p for p in re.split(r"[\\/]+", exe.lower()) if p}
-                is_desktop_gui = name == "opencode.exe" and "ai.opencode.desktop" in parts and "resources" not in parts
+                is_desktop_gui = name == "opencode.exe" and (_is_desktop_exe(exe) or ("ai.opencode.desktop" in parts and "resources" not in parts))
                 is_cli_name = "opencode-cli" in name or name == "opencode.exe" or (not IS_WINDOWS and name == "opencode")
                 if is_cli_name and not is_own_path(exe) and not is_desktop_gui:
-                    if _usable_opencode(exe):
-                        return str(exe)
+                    add(exe)
             except Exception:
                 pass
     except Exception:
@@ -245,8 +320,7 @@ def find_opencode_cli() -> str | None:
 
     # 2. Check standard candidate paths
     for candidate in _OPENCODE_CANDIDATES:
-        if _usable_opencode(candidate):
-            return str(candidate)
+        add(candidate)
 
     # 3. Check AppData Roaming CLI versions
     appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
@@ -254,22 +328,25 @@ def find_opencode_cli() -> str | None:
     if cli_dir.is_dir():
         for p in sorted(cli_dir.rglob("opencode-cli.exe"), reverse=True):
             if p.is_file():
-                return str(p)
+                add(p)
 
     # 4. PATH lookup
     for name in ("opencode.exe", "opencode"):
-        found = shutil.which(name)
-        if not found:
-            continue
-        if not _usable_opencode(found):
-            continue
-        return found
+        found_path = shutil.which(name)
+        if found_path:
+            add(found_path)
     if not IS_WINDOWS:
         # Linux: search PATH without our own bin folder (our 'opencode' shim comes first there)
         for d in os.environ.get("PATH", "").split(os.pathsep):
-            if d and not is_own_path(d) and _usable_opencode(Path(d) / "opencode"):
-                return str(Path(d) / "opencode")
-    return None
+            if d and not is_own_path(d):
+                add(Path(d) / "opencode")
+    return found
+
+
+def find_opencode_cli() -> str | None:
+    """Locate the real opencode CLI binary, skipping wrapper shims."""
+    clis = find_opencode_clis()
+    return clis[0] if clis else None
 
 
 def _is_desktop_exe(exe: str) -> bool:
@@ -300,39 +377,75 @@ def find_opencode_desktop() -> str | None:
     except Exception:
         pass
 
-    candidates = (
-        LOCAL_APPDATA / "Programs" / "ai.opencode.desktop" / "OpenCode.exe",
-        LOCAL_APPDATA / "Programs" / "OpenCode" / "OpenCode.exe",
-        LOCAL_APPDATA / "OpenCode" / "OpenCode.exe",
-        Path(r"C:\Program Files\OpenCode\OpenCode.exe"),
-        Path(r"C:\Program Files\ai.opencode.desktop\OpenCode.exe"),
-        Path(r"C:\Program Files (x86)\OpenCode\OpenCode.exe"),
-        Path(r"C:\Program Files (x86)\ai.opencode.desktop\OpenCode.exe"),
+    # 2. Known install folders, then a shallow scan of the usual per-user / machine-wide app folders.
+    #    Newer Electron installers name their folder after the npm package ("@opencode-aidesktop",
+    #    "opencode-desktop", ...), not "ai.opencode.desktop", so the known list alone misses them.
+    known = (
+        LOCAL_APPDATA / "Programs" / "ai.opencode.desktop",
+        LOCAL_APPDATA / "Programs" / "@opencode-aidesktop",
+        LOCAL_APPDATA / "Programs" / "opencode-desktop",
+        LOCAL_APPDATA / "Programs" / "OpenCode",
+        LOCAL_APPDATA / "OpenCode",
+        Path(r"C:\Program Files\OpenCode"),
+        Path(r"C:\Program Files\ai.opencode.desktop"),
+        Path(r"C:\Program Files\@opencode-aidesktop"),
+        Path(r"C:\Program Files (x86)\OpenCode"),
+        Path(r"C:\Program Files (x86)\ai.opencode.desktop"),
+        Path(r"C:\Program Files (x86)\@opencode-aidesktop"),
     )
-    for c in candidates:
-        if c.is_file() and _is_desktop_exe(str(c)):
-            return str(c)
+    dirs: list[Path] = list(known)
+    for root in (
+        LOCAL_APPDATA / "Programs",
+        LOCAL_APPDATA,
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
+    ):
+        try:
+            for sub in root.iterdir():
+                if not sub.is_dir() or "opencode" not in sub.name.lower():
+                    continue
+                if (sub / "OpenCode.exe").is_file():
+                    dirs.append(sub)
+                # Squirrel-style installs keep the exe in a versioned subfolder (app-1.2.3\OpenCode.exe).
+                for exe in sub.glob("app-*/OpenCode.exe"):
+                    dirs.append(exe.parent)
+        except Exception:
+            pass
+    for d in dirs:
+        exe = d / "OpenCode.exe"
+        if exe.is_file() and _is_desktop_exe(str(exe)):
+            return str(exe)
 
-    # 3. Check Desktop and Start Menu shortcuts (.lnk)
+    # 3. Check Desktop and Start Menu shortcuts (.lnk): covers installs in custom folders.
     try:
-        import win32com.client
-        shell = win32com.client.Dispatch("WScript.Shell")
+        targets: list[str] = []
         shortcut_dirs = (
             Path.home() / "Desktop",
             Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+            Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
         )
+        links: list[str] = []
         for sdir in shortcut_dirs:
             if sdir.is_dir():
                 for lnk in sdir.rglob("*opencode*.lnk"):
                     if any(w in lnk.name.lower() for w in ("unlimited", "infinite", "openhop")):
                         continue
-                    try:
-                        sc = shell.CreateShortCut(str(lnk))
-                        target_path = sc.Targetpath
-                        if target_path and target_path.lower().endswith("opencode.exe") and _is_desktop_exe(target_path):
-                            return str(target_path)
-                    except Exception:
-                        pass
+                    links.append(str(lnk))
+        if links:
+            try:
+                import win32com.client
+                shell = win32com.client.Dispatch("WScript.Shell")
+                targets = [shell.CreateShortCut(l).Targetpath for l in links]
+            except Exception:
+                # pywin32 isn't a dependency: ask PowerShell's WScript.Shell the same thing.
+                ps = "$s=New-Object -ComObject WScript.Shell; " + "; ".join(
+                    "$s.CreateShortcut('" + l.replace("'", "''") + "').TargetPath" for l in links
+                )
+                res = run_hidden(["powershell.exe", "-NoProfile", "-Command", ps], timeout=8.0)
+                targets = [x.strip() for x in (res.stdout or "").splitlines() if x.strip()]
+        for target_path in targets:
+            if target_path and target_path.lower().endswith("opencode.exe") and not is_own_path(target_path) and _is_desktop_exe(target_path):
+                return str(target_path)
     except Exception:
         pass
 
