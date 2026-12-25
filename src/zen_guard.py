@@ -16,7 +16,7 @@ _SCRIPTS = Path(os.environ.get("LOCALAPPDATA", "")) / "openhop" / "scripts"
 if _SCRIPTS.is_dir() and str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-import fichas
+import pacing
 import turbo
 from ouc_common import (
     DEST_DIR,
@@ -48,6 +48,7 @@ COOLDOWN_SECONDS = 75
 # FAILED_HOPS_MAX in a row, and only then pause.
 REWALL_SECONDS = 180
 FAILED_HOPS_MAX = 15  # at busy hours most shared WARP /64s are already used up (seen: 7 in a row)
+CUSTOM_RETRIES_MAX = 3  # pause paid proxy retries after repeated quota errors
 HUNT_GAP_SECONDS = 12   # minimum gap between two quick tries (lets the 'continue' come back)
 BACKOFF_SECONDS = 3 * 60
 TOR_TRIES = 4
@@ -114,6 +115,8 @@ def _count_good_ip(state: dict, verified: bool) -> None:
     if float(state.get("good_hop_at", 0) or 0) != hop:
         state["good_hop_at"] = hop
         state["good_hops"] = int(state.get("good_hops", 0) or 0) + 1
+        if _egress_mode() in pacing.SHARED_MODES:
+            pacing.note_working(hop)
         if not verified:
             state["good_unverified"] = hop
             return
@@ -126,6 +129,7 @@ def _uncount_unverified_ip(state: dict) -> None:
     hop = float(state.get("good_unverified", 0) or 0)
     if hop and hop == float(state.get("last_ok_hop", 0) or 0):
         state["good_hops"] = max(0, int(state.get("good_hops", 0) or 0) - 1)
+        pacing.forget_working(hop)
         state.pop("good_unverified", None)
         state.pop("good_hop_at", None)
 
@@ -207,6 +211,8 @@ def _stuck_sessions(max_age: int = STUCK_LOOKBACK, min_age: int = 0) -> list[str
     except Exception:
         return []  # older OpenCode without this table: nothing to do
     out = [str(sid) for sid, data in rows if sid and "provider.free-limit" in str(data or "")]
+    stale = _stale_chats(out)   # its last limit came from an old 'continue', not from someone using it
+    out = [sid for sid in out if sid not in stale]
     if not _chat_move_enabled():
         return out        # chats moved earlier still get help like any other chat
     try:
@@ -272,8 +278,8 @@ def _resumable(state: dict) -> list[str]:
         ours = set()
     sids = [sid for sid in (state.get("pending") or {})
             if sid not in ours and float(resumed.get(sid, 0) or 0) < last_hop]
-    archived = _archived_chats(sids)
-    return [sid for sid in sids if sid not in archived]
+    skip = _archived_chats(sids) | _stale_chats(sids)
+    return [sid for sid in sids if sid not in skip]
 
 
 def _archived_chats(sids: list[str]) -> set[str]:
@@ -299,6 +305,65 @@ def _archived_chats(sids: list[str]) -> set[str]:
     return {str(r[0]) for r in rows}
 
 
+HELP_WINDOW = 3 * 3600   # a chat gets new IPs and 'continue' only this long after it last did real work
+
+
+def _stale_chats(sids: list[str], now: float | None = None) -> set[str]:
+    """The chats among sids that nobody is using any more: nothing typed by the user (openhop's own 'continue'
+    doesn't count) and no run that finished without an error in the last HELP_WINDOW.
+
+    Before 4.1.0 a chat that hit the limit was helped for days: every 'continue' that failed put it back on
+    the waiting list, so openhop kept changing IP all day and night and sending 'continue' to chats left weeks
+    ago, even with OpenCode closed ('opencode run' needs no window). Chats the database says nothing about,
+    or an unreadable database, leave nobody out."""
+    sids = [s for s in sids if s]
+    if not sids:
+        return set()
+    db = opencode_db_path()
+    if not db.is_file():
+        return set()
+    try:
+        import sqlite3
+        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3.0)
+        try:
+            marks = ",".join("?" * len(sids))
+            rows = con.execute(
+                f"SELECT session_id, MAX(time_created) FROM session_message WHERE session_id IN ({marks}) AND ("
+                "(type = 'user' AND REPLACE(data, ' ', '') NOT LIKE '%\"text\":\"continue\"%')"
+                " OR (type = 'idle' AND REPLACE(data, ' ', '') LIKE '%\"outcome\":\"succeeded\"%')) GROUP BY session_id",
+                list(sids)).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return set()
+    cutoff = ((time.time() if now is None else now) - HELP_WINDOW) * 1000
+    return {str(sid) for sid, last in rows if last is not None and float(last) < cutoff}
+
+
+_stale_checked = 0.0
+
+
+def _forget_stale_waiting(state: dict, now: float) -> None:
+    """At most once a minute: chats nobody is using any more stop waiting (see _stale_chats). With no chat
+    left waiting, openhop stops looking for new addresses for them."""
+    global _stale_checked
+    pending = state.get("pending") or {}
+    if not pending or now - _stale_checked < 60:
+        return
+    _stale_checked = now
+    stale = _stale_chats(list(pending), now)
+    if not stale:
+        return
+    for sid in stale:
+        pending.pop(sid, None)
+    if not pending:
+        state.pop("next_address_at", None)
+        state.pop("probe_spent", None)
+    _save_state(state)
+    append_log(GUARD_LOG_FILE, f"stopped helping {len(stale)} chat(s) nobody has used for {HELP_WINDOW // 3600} h "
+                               f"— no more new IPs or 'continue' for them")
+
+
 def _prune(state: dict) -> None:
     cutoff = time.time() - PENDING_MAX_AGE
     for key in ("pending", "resumed"):
@@ -307,6 +372,8 @@ def _prune(state: dict) -> None:
 
 def _dispatch_auto_resume(state: dict) -> None:
     """After a new IP: send 'continue' to every chat (tab) that hit the limit, not just the latest one."""
+    mode = _egress_mode()
+    custom_retry = state.get("custom_reconnect") if mode == "custom" else None
     try:
         from auto_resume import resume_active_session, is_auto_resume_enabled, clear_opencode_free_limit
 
@@ -315,9 +382,14 @@ def _dispatch_auto_resume(state: dict) -> None:
 
         sids = _resumable(state)
         delivered = True
+        if custom_retry is not None and (not sids or not is_auto_resume_enabled()):
+            custom_retry["status"] = "ready"
+            _save_state(state)
+            return
         if is_auto_resume_enabled():
             time.sleep(3.0)  # the proxy closes OpenCode's old tunnels within ~2 s of the IP change
-            verdict = _test_ip_first(state, sids)
+            # A rotating provider may give the test chat and the real chat different exits.
+            verdict = "unknown" if mode == "custom" else _test_ip_first(state, sids)
             _usage_verdict(verdict)
             if verdict == "spent":
                 # The new IP is already used up: the user's chats get nothing (no pile of 'continue'). They stay
@@ -330,7 +402,8 @@ def _dispatch_auto_resume(state: dict) -> None:
                 state["probe_spent"] = float(state.get("last_ok_hop", 0) or 0)
                 _save_state(state)
                 return
-            _count_good_ip(state, verified=verdict == "works")
+            if mode != "custom":
+                _count_good_ip(state, verified=verdict == "works")
             if sids:
                 delivered, res_msg = resume_active_session(sids)
                 if delivered:
@@ -339,6 +412,8 @@ def _dispatch_auto_resume(state: dict) -> None:
                 # Only archived/test chats were waiting (or none at all): never send a stray 'continue'
                 # to whatever chat happens to be open.
                 res_msg = "no waiting chats to continue"
+            if custom_retry is not None:
+                custom_retry["status"] = "chat_retry" if delivered else "resume_failed"
             dispatch_status = "request started" if delivered else "request not started"
             append_log(GUARD_LOG_FILE, f"[auto-resume] {dispatch_status}: {res_msg}")
         else:
@@ -352,6 +427,9 @@ def _dispatch_auto_resume(state: dict) -> None:
         _prune(state)
         _save_state(state)
     except Exception as exc:
+        if custom_retry is not None:
+            custom_retry["status"] = "resume_failed"
+            _save_state(state)
         append_log(GUARD_LOG_FILE, f"[auto-resume] note: {exc}")
 
 
@@ -741,17 +819,18 @@ def _note_wall(state: dict, now: int) -> bool:
             )
         return True
 
-    hops_max = _hops_max()
+    mode = _egress_mode()
+    hops_max = CUSTOM_RETRIES_MAX if mode == "custom" else _hops_max()
     state["hops_max"] = hops_max   # the app shows "address N of up to <this>"
     last_hop = int(state.get("last_ok_hop", 0) or 0)
     if last_hop and now - last_hop <= REWALL_SECONDS:
         if int(state.get("hop_counted", 0) or 0) != last_hop:
             state["hop_counted"] = last_hop
             state["failed_hops"] = int(state.get("failed_hops", 0) or 0) + 1
+            if mode == "custom" and isinstance(state.get("custom_reconnect"), dict):
+                state["custom_reconnect"]["status"] = "limited"
             _uncount_unverified_ip(state)
             _usage("rewall")
-            if fichas.POLICY.active and _egress_mode() in fichas.SHARED_MODES:
-                fichas.grant_bad_day_bonus(state["failed_hops"], now)
             append_log(
                 GUARD_LOG_FILE,
                 f"limit came back {now - last_hop}s after the last IP change "
@@ -766,7 +845,10 @@ def _note_wall(state: dict, now: int) -> bool:
         state["backoff_logged"] = now
         state["pause_started"] = now   # _auto_tor() only acts on a pause that starts on this wall
         _usage("pause")
-        if hops_max < FAILED_HOPS_MAX:
+        if mode == "custom":
+            append_log(GUARD_LOG_FILE, f"custom proxy: OpenCode still reports the free limit after {hops_max} "
+                                       f"reconnects; waiting {BACKOFF_SECONDS // 60} min before retrying")
+        elif hops_max < FAILED_HOPS_MAX:
             append_log(GUARD_LOG_FILE, f"the last {hops_max} new WARP addresses were already used up and Tor is "
                                        f"ready — switching to Tor now instead of trying more WARP addresses")
         else:
@@ -863,19 +945,22 @@ def _read_new_log_bytes(state: dict, *, scan: bool = True) -> tuple[bool, list[s
 def _rotate(state: dict, warp_bin: str | None, fresh: bool = False, resume: bool = True) -> None:
     mode = _egress_mode()
     now = int(time.time())
-    with fichas.address_change(mode) as change:
-        if change.retry_at:
-            if resume and state.get("pending"):
-                state["fichas_wait_until"] = min(change.retry_at, now + 60)
-                _save_state(state)
-            return
-        if state.pop("fichas_wait_until", None):
-            _save_state(state)
-        _rotate_connection(state, warp_bin, mode, change, fresh, resume)
+    wait_until = pacing.next_address_at(mode, now)
+    if wait_until:
+        if int(state.get("pace_logged", 0) or 0) != wait_until:
+            state["pace_logged"] = wait_until
+            append_log(GUARD_LOG_FILE, f"next new address in ~{max(1, (wait_until - now + 59) // 60)} min "
+                                       f"(spreading use of the shared addresses)")
+        if resume and state.get("pending"):
+            state["next_address_at"] = min(wait_until, now + 60)
+        _save_state(state)
+        return
+    if state.pop("next_address_at", None):
+        _save_state(state)
+    _rotate_connection(state, warp_bin, mode, fresh, resume)
 
 
-def _rotate_connection(state: dict, warp_bin: str | None, mode: str, change: fichas.AddressChange,
-                       fresh: bool, resume: bool) -> None:
+def _rotate_connection(state: dict, warp_bin: str | None, mode: str, fresh: bool, resume: bool) -> None:
     """Get a new address in the current connection type and send 'continue' to the chats waiting.
 
     fresh=True: we only just switched to this connection type, so the current address never hit the
@@ -927,7 +1012,6 @@ def _rotate_connection(state: dict, warp_bin: str | None, mode: str, change: fic
             _count_new_ip(state)
             if new_ip:
                 state["current"] = new_ip
-                change.used = new_ip != old_ip
             _save_state(state)
             skip_note = f" — skipped {skipped} used-up exits" if skipped else ""
             append_log(GUARD_LOG_FILE, f"Tor rotated #{state['hops']}: {old_ip or '?'} -> {new_ip or '?'} ({msg}){skip_note}")
@@ -945,21 +1029,22 @@ def _rotate_connection(state: dict, warp_bin: str | None, mode: str, change: fic
 
     # 3. Custom Proxy mode: cycle proxy node in pool
     if mode == "custom":
-        append_log(GUARD_LOG_FILE, "wall detected in Custom Proxy mode — cycling proxy node")
+        append_log(GUARD_LOG_FILE, "wall detected in Custom Proxy mode — requesting a fresh connection")
+        state["custom_reconnect"] = {"at": now, "status": "connecting"}
+        _save_state(state)
         try:
-            from proxy_chain import rotate_custom_proxy
-            ok, msg = rotate_custom_proxy()
-            if not ok:
-                # Only one proxy (or the pool is empty): nothing changed, so the IP is still the used-up one.
-                # Don't pretend it rotated or send 'continue' into the same limit; keep the chats waiting.
-                append_log(GUARD_LOG_FILE, f"Custom proxy can't rotate: {msg} — keeping the chats waiting")
-                return
-            bump_egress_epoch()
+            from proxy_chain import reconnect_custom_proxy
+            ok, msg = reconnect_custom_proxy()
             state["last_hop"] = now
+            if not ok:
+                state["custom_reconnect"]["status"] = "failed"
+                append_log(GUARD_LOG_FILE, f"Custom proxy reconnect skipped: {msg}")
+                _save_state(state)
+                return
             state["hops"] = int(state.get("hops", 0) or 0) + 1
-            _count_new_ip(state)
+            _usage("hop", mode="custom")
             _save_state(state)
-            append_log(GUARD_LOG_FILE, f"Custom proxy rotated #{state['hops']}: {msg}")
+            append_log(GUARD_LOG_FILE, f"Custom proxy reconnect #{state['hops']}: {msg}")
             state["last_ok_hop"] = time.time()
             if resume:
                 _dispatch_auto_resume(state)
@@ -967,6 +1052,7 @@ def _rotate_connection(state: dict, warp_bin: str | None, mode: str, change: fic
                 _save_state(state)
             return
         except Exception as exc:
+            state["custom_reconnect"]["status"] = "failed"
             append_log(GUARD_LOG_FILE, f"Custom proxy rotation error: {exc}")
             state["last_hop"] = now
             _save_state(state)
@@ -1026,7 +1112,6 @@ def _rotate_connection(state: dict, warp_bin: str | None, mode: str, change: fic
     state["last_hop"] = now
     same_address = bool(old_prefix) and bool(new_v6) and normalize_v6_64(new_v6) == old_prefix
     if new_v6 and not same_address:
-        change.used = True
         state["current"] = new_v6
         state["hops"] = int(state.get("hops", 0) or 0) + 1
         _count_new_ip(state)
@@ -1309,12 +1394,12 @@ def _end_pause(state: dict, warp_bin: str | None, now: int) -> bool:
     return True
 
 
-def _retry_fichas(state: dict, warp_bin: str | None, now: int) -> None:
-    retry_at = int(state.get("fichas_wait_until", 0) or 0)
+def _retry_waiting_address(state: dict, warp_bin: str | None, now: int) -> None:
+    retry_at = int(state.get("next_address_at", 0) or 0)
     if not retry_at or now < retry_at:
         return
     if not state.get("pending"):
-        state.pop("fichas_wait_until", None)
+        state.pop("next_address_at", None)
         _save_state(state)
     elif now >= int(state.get("backoff_until", 0) or 0) and not _maintenance_block():
         _rotate(state, warp_bin)
@@ -1453,20 +1538,19 @@ def _auto_tor(state: dict, warp_bin: str | None, now: int, sessions: list[str], 
                                        f"{_tor_dl.get('msg') or why}. Waiting instead; 'Try Tor' in the app sets it up.")
         return False
 
-    with fichas.address_change("tor") as change:
-        if change.retry_at:
-            pending = state.setdefault("pending", {})
-            for sid in sessions:
-                pending.setdefault(sid, now)
-            if pending:
-                state["fichas_wait_until"] = min(change.retry_at, now + 60)
-            _save_state(state)
-            return False
-        return _activate_auto_tor(state, warp_bin, now, sessions, change)
+    wait_until = pacing.next_address_at("tor", now)
+    if wait_until:
+        pending = state.setdefault("pending", {})
+        for sid in sessions:
+            pending.setdefault(sid, now)
+        if pending:
+            state["next_address_at"] = min(wait_until, now + 60)
+        _save_state(state)
+        return False
+    return _activate_auto_tor(state, warp_bin, now, sessions)
 
 
-def _activate_auto_tor(state: dict, warp_bin: str | None, now: int, sessions: list[str],
-                       change: fichas.AddressChange) -> bool:
+def _activate_auto_tor(state: dict, warp_bin: str | None, now: int, sessions: list[str]) -> bool:
     until = next_free_reset(now)
     back_at = time.strftime("%H:%M", time.localtime(until))
     append_log(GUARD_LOG_FILE, f"WARP's shared addresses are used up right now ({int(state.get('failed_hops', 0) or 0) or FAILED_HOPS_MAX} in a row hit the "
@@ -1493,11 +1577,11 @@ def _activate_auto_tor(state: dict, warp_bin: str | None, now: int, sessions: li
         append_log(GUARD_LOG_FILE, f"couldn't start Tor ({msg}) — staying on WARP and waiting instead")
         return False
     state["auto_tor_at"] = int(time.time())
-    state.pop("fichas_wait_until", None)
+    state.pop("next_address_at", None)
     _save_state(state)
     append_log(GUARD_LOG_FILE, f"switched to Tor by itself ({msg or 'Tor is running'}) — getting a Tor address "
                                f"and sending 'continue'")
-    _rotate_connection(state, warp_bin, "tor", change, fresh=True, resume=True)
+    _rotate_connection(state, warp_bin, "tor", fresh=True, resume=True)
     return True
 
 
@@ -1588,6 +1672,7 @@ def main() -> int:
     _rescue_stuck_at_start(state, warp_bin)
 
     next_turbo_feed = 0
+    previous_mode = _egress_mode()
     while True:
         time.sleep(POLL_SECONDS)
         try:
@@ -1596,8 +1681,16 @@ def main() -> int:
             if now >= next_turbo_feed:
                 next_turbo_feed = now + 60
                 turbo.refresh_feed()
+            mode = _egress_mode()
+            if mode != previous_mode:
+                if "custom" in (mode, previous_mode):
+                    for key in ("backoff_until", "failed_hops", "hop_counted", "pause_started", "probe_spent",
+                                "wait_back_until", "wait_back_hop", "hops_max", "last_ok_hop", "last_hop", "custom_reconnect"):
+                        state.pop(key, None)
+                    _save_state(state)
+                previous_mode = mode
             # VPN mode also rotates: a new server for WireGuard/CLI VPNs by itself, or the user picks one.
-            vpn_mode = _egress_mode() == "vpn"
+            vpn_mode = mode == "vpn"
             if vpn_mode:
                 if _vpn_wait_check(state):
                     _read_new_log_bytes(state, scan=False)   # limit errors while the server changes are expected
@@ -1618,7 +1711,7 @@ def main() -> int:
                 elif vpn_mode:
                     # "Get a new IP" in a VPN app: change the server now (keeps the servers already tried).
                     append_log(GUARD_LOG_FILE, "the user asked to change the VPN server now")
-                    _rotate_connection(state, warp_bin, "vpn", fichas.AddressChange(), fresh=False, resume=True)
+                    _rotate_connection(state, warp_bin, "vpn", fresh=False, resume=True)
             # "N chats are stopped at the free limit" fix in the app: new IP + 'continue' for them.
             if RESCUE_FILE.is_file():
                 try:
@@ -1632,15 +1725,22 @@ def main() -> int:
             # A pause started while Tor was downloading: switch now that it's ready.
             if _auto_tor_when_ready(state, warp_bin, now):
                 continue
+            _forget_stale_waiting(state, now)
             # Pause is over and chats are still waiting: try one fresh address by ourselves,
             # instead of waiting for the user to type and hit the limit again just to trigger us.
             _end_pause(state, warp_bin, now)
-            _retry_fichas(state, warp_bin, now)
+            _retry_waiting_address(state, warp_bin, now)
             wall, sessions = _read_new_log_bytes(state)
             if not vpn_mode and not _maintenance_block() and _check_wait_for_back(state, now, sessions):
                 continue
             # The test chat found this IP used up: same as the limit coming back right after the IP change.
             probe_wall = _ip_known_spent(state)
+            if probe_wall and not wall and not state.get("pending"):
+                # No chat is waiting any more: don't keep looking for an address nobody needs.
+                state.pop("probe_spent", None)
+                _save_state(state)
+                append_log(GUARD_LOG_FILE, "no chat is waiting any more — not looking for another address")
+                probe_wall = False
             wall = wall or probe_wall
             if not wall:
                 _turbo_check_current(state, warp_bin, now)
@@ -1670,7 +1770,7 @@ def main() -> int:
             for sid in sessions:
                 pending.setdefault(sid, now)
             _save_state(state)
-            if state.get("fichas_wait_until"):
+            if state.get("next_address_at"):
                 continue
             if int(state.get("failed_hops", 0) or 0) >= TOR_PREFETCH_AT:
                 _prefetch_tor(f"{state['failed_hops']} new WARP addresses in a row were already used up")

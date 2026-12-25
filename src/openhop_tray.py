@@ -185,6 +185,7 @@ class Tray:
         self._bad_streak = 0
         self._last_hops: int | None = None
         self._inc_seen: tuple[int, str] = (0, "none")  # (incident id, phase) already notified
+        self._custom_retry_seen: tuple[int, str] = (0, "")
         self.notices = NoticePopups(self)
         self.menu = TrayMenu(self)
 
@@ -197,7 +198,7 @@ class Tray:
                 if self.icon_path.is_file() else Image.new("RGBA", (64, 64), (242, 179, 24, 255))
             menu = pystray.Menu(
                 pystray.MenuItem(lambda _i: L("Open openhop", "Abrir openhop"), lambda: self.on_open(), default=True),
-                pystray.MenuItem(lambda _i: L("Get a new IP", "Conseguir una IP nueva"), lambda: self._run_bg(self._hop)),
+                pystray.MenuItem(lambda _i: self._connection_action_label(self._egress_mode()), lambda: self._run_bg(self._hop)),
                 pystray.MenuItem(lambda _i: L("Fix everything", "Arreglarlo todo"), lambda: self._run_bg(self._fix_all)),
                 pystray.MenuItem(lambda _i: (L("Turn openhop on", "Encender openhop") if self.status == "off"
                                              else L("Turn openhop off", "Apagar openhop")),
@@ -238,6 +239,7 @@ class Tray:
             pass
         health = state.get("health") or {}
         stats = state.get("stats") or {}
+        mode = (state.get("egress") or {}).get("mode", "warp")
         try:
             from ouc_common import is_openhop_off
             off = is_openhop_off()   # read live: the cached state can be up to a minute old
@@ -245,7 +247,16 @@ class Tray:
             off = bool(state.get("off"))
         return {"status": "off" if off else health.get("status", self.status), "title": health.get("title", ""),
                 "sub": health.get("sub", ""), "hops": int(stats.get("hops", 0) or 0),
-                "last_hop": int(stats.get("last_hop", 0) or 0), "lang": ui_lang(), "off": off}
+                "last_hop": int(stats.get("last_hop", 0) or 0), "lang": ui_lang(), "off": off,
+                "mode": mode, "connection_action": self._connection_action_label(mode)}
+
+    @staticmethod
+    def _connection_action_label(mode: str) -> str:
+        if mode == "custom":
+            return L("Reconnect proxy", "Reconectar proxy")
+        if mode == "vpn":
+            return L("Manage VPN", "Configurar VPN")
+        return L("Get a new IP", "Conseguir una IP nueva")
 
     def _power(self) -> None:
         """The master switch from the tray menu."""
@@ -308,9 +319,12 @@ class Tray:
 
     def _hop(self) -> None:
         from proxy_chain import get_egress_config
-        vcfg = get_egress_config()
-        if vcfg.get("mode") == "vpn":
-            vpn_id = str(vcfg.get("vpn_id") or "")
+        cfg = get_egress_config()
+        if cfg.get("mode") == "vpn" and cfg.get("vpn_id") == "wireguard":
+            self.api.fix_issue("wg_manage")
+            return
+        if cfg.get("mode") == "vpn":
+            vpn_id = str(cfg.get("vpn_id") or "")
             try:
                 from vpn_detect import can_change_server
                 auto = can_change_server(vpn_id)
@@ -319,16 +333,25 @@ class Tray:
             if not auto:
                 self.on_open()
                 return
-        self.notify("info", L("Getting a new IP…", "Consiguiendo una IP nueva…"),
-                    L("This takes a few seconds.", "Tarda unos segundos."), force=True)
+        custom = cfg.get("mode") == "custom"
+        vpn = cfg.get("mode") == "vpn"
+        if not vpn:
+            title = (L("Reconnecting proxy…", "Reconectando el proxy…") if custom else
+                     L("Getting a new IP…", "Consiguiendo una IP nueva…"))
+            self.notify("info", title, L("This takes a few seconds.", "Tarda unos segundos."), force=True)
         try:
             res = self.api.hop_now()
         except Exception as exc:
-            res = {"ok": False, "message": str(exc)}
+            append_log(TRAY_LOG, f"connection action failed: {exc}")
+            res = {"ok": False}
         ok = bool(res.get("ok"))
-        self.notify("hop" if ok else "problem",
-                    L("Got a new IP", "IP nueva lista") if ok else L("Couldn't get a new IP", "No se pudo conseguir una IP nueva"),
-                    _one_line(res.get("message", "")), force=True)
+        if custom:
+            title = L("Proxy reconnect requested", "Reconexión del proxy solicitada") if ok else L("Proxy reconnect failed", "Falló la reconexión del proxy")
+        elif vpn:
+            title = L("Your VPN", "Tu VPN")
+        else:
+            title = L("Got a new IP", "IP nueva lista") if ok else L("Couldn't get a new IP", "No se pudo conseguir una IP nueva")
+        self.notify("hop" if ok else "problem", title, _one_line(res.get("message", "")), force=True)
         self._last_hops = None  # don't double-notify this hop from the watcher
 
     def _fix_all(self) -> None:
@@ -360,7 +383,7 @@ class Tray:
         status = health.get("status", "unknown")
         inc = health.get("incident") or {}
         tip = health.get("title", "")
-        if inc.get("phase") == "fixing":
+        if inc.get("phase") == "fixing" and inc.get("mode") != "custom":
             tip = f"{tip} " + L("(address {n} of up to {m})", "(dirección {n} de {m} como mucho)").format(
                 n=inc.get('attempt', 1), m=inc.get('max', 15))
         self.set_status(status, tip)
@@ -394,6 +417,11 @@ class Tray:
         # The free limit: one notice when openhop starts fixing it, one if it has to wait, one when it's fixed.
         # Not one per new IP (several in a row can already be used up, and "you can keep going" was a lie then).
         self._incident_notices(health.get("incident") or {}, settings["notify_hops"], show_done=not continue_issue)
+        route_limit = health.get("route_limit")
+        if route_limit and settings["notify_problems"] and status != "bad":
+            self.notify("problem", route_limit["title"], _one_line(route_limit["detail"]),
+                        action_label=route_limit["fix_label"], action=route_limit["fix"],
+                        key=f"route-limit:{inc.get('mode')}")
         self._auto_tor_notice(state.get("egress") or {}, settings["notify_hops"])
         self._vpn_wait_notice(state.get("egress") or {}, settings["notify_hops"])
         self._chat_move_notices(((state.get("services") or {}).get("chat_moves")) or [], settings["notify_hops"])
@@ -469,6 +497,32 @@ class Tray:
         iid, phase = int(inc.get("id", 0) or 0), str(inc.get("phase", "none"))
         seen_id, seen_phase = self._inc_seen
         self._inc_seen = (iid, phase)
+        if inc.get("mode") == "custom":
+            retry = inc.get("reconnect") or {}
+            attempt = (int(retry.get("at", 0) or 0), str(retry.get("status") or ""))
+            old_attempt, self._custom_retry_seen = self._custom_retry_seen, attempt
+            if not enabled:
+                return
+            if phase == "paused" and (iid, phase) != (seen_id, seen_phase):
+                self.notify("problem", L("OpenCode still limits requests through your proxy",
+                                         "OpenCode sigue limitando las peticiones por tu proxy"),
+                            L("Automatic reconnect is paused.", "La reconexión automática está en pausa."),
+                            action_label=L("Reconnect proxy", "Reconectar proxy"), action="hop",
+                            key="custom:paused", force=True)
+            elif attempt != old_attempt and attempt[0]:
+                messages = {
+                    "chat_retry": ("hop", L("Retrying your chat through your proxy", "Reintentando tu chat por tu proxy"),
+                                   L("Check OpenCode for a reply.", "Mira si OpenCode ha respondido.")),
+                    "ready": ("hop", L("Proxy reconnect requested", "Reconexión del proxy solicitada"),
+                              L("Retry in your OpenCode chat.", "Vuelve a intentarlo en tu chat de OpenCode.")),
+                    "failed": ("problem", L("Proxy reconnect failed", "Falló la reconexión del proxy"),
+                               L("Check your connection settings in openhop.", "Comprueba los ajustes de conexión en openhop.")),
+                    "resume_failed": ("problem", L("OpenCode couldn't retry the chat", "OpenCode no pudo reintentar el chat"),
+                                      L("Retry from the chat in OpenCode.", "Reintenta desde el chat de OpenCode.")),
+                }
+                if attempt[1] in messages:
+                    self.notify(*messages[attempt[1]], key=f"custom:{attempt[1]}")
+            return
         if not enabled or not iid or (iid, phase) == (seen_id, seen_phase):
             return
         new = iid != seen_id

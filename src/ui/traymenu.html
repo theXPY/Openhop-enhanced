@@ -364,7 +364,11 @@
       const time = new Date(s.last_hop * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       sub += " · " + t("last", { time });
     }
-    $("mSub").textContent = sub;
+    const ownConnection = s.mode === "custom" || s.mode === "vpn";
+    $("mSub").textContent = ownConnection ? (s.sub || "") : sub;
+    const connection = document.querySelector('[data-action="hop"]');
+    connection.querySelector(".lbl").textContent = s.connection_action || t("hop");
+    connection.querySelector(".hint").textContent = ownConnection ? "" : t("hopHint");
     const off = status === "off";
     $("powerLbl").textContent = t(off ? "powerOn" : "powerOff");
     if (off) $("mSub").textContent = t("sub.off");

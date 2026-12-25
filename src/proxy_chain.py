@@ -247,6 +247,25 @@ def rotate_custom_proxy() -> tuple[bool, str]:
                    f"Cambiado al proxy n.º {new_idx + 1}/{len(entries)}: {label}")
 
 
+def reconnect_custom_proxy() -> tuple[bool, str]:
+    """Advance the list if possible and make OpenCode open a fresh tunnel."""
+    from ouc_common import bump_egress_epoch
+
+    cfg = get_egress_config()
+    raw = str(cfg.get("custom_proxy") or "")
+    if cfg.get("mode") != "custom" or not has_valid_proxy(raw):
+        return False, L("Save your proxy in My own proxy first.", "Primero guarda tu proxy en Mi propio proxy.")
+    entries = parse_proxy_entries(raw)
+    msg = L("Reconnecting through your proxy. Check your OpenCode chat.",
+            "Volviendo a conectar por tu proxy. Comprueba tu chat de OpenCode.")
+    if len(entries) > 1:
+        ok, msg = rotate_custom_proxy()
+        if not ok:
+            return ok, msg
+    bump_egress_epoch()
+    return True, msg
+
+
 def open_http_proxy_tunnel(dest_host: str, dest_port: int, proxy_host: str, proxy_port: int, timeout: float = 12.0,
                            username: str = "", password: str = "") -> socket.socket:
     """Connect to an upstream HTTP proxy and negotiate CONNECT tunnel (optionally with a user and password)."""
@@ -276,6 +295,52 @@ def open_http_proxy_tunnel(dest_host: str, dest_port: int, proxy_host: str, prox
         raise ConnectionError(f"Upstream HTTP proxy rejected CONNECT: {status_line}")
     s.settimeout(None)
     return s
+
+
+def _open_custom_entry(host: str, port: int, entry: dict, list_type: str, timeout: float | None = None) -> socket.socket:
+    phost, pport = entry["host"], entry["port"]
+    user, password = entry["user"], entry["password"]
+    if (entry["scheme"] or list_type) == "http":
+        return open_http_proxy_tunnel(host, port, phost, pport, timeout=timeout or 8.0, username=user, password=password)
+    try:
+        return open_socks5_tunnel(host, port, socks_host=phost, socks_port=pport, timeout=timeout or 4.0,
+                                  username=user, password=password)
+    except Exception:
+        if not entry["scheme"]:
+            try:
+                return open_http_proxy_tunnel(host, port, phost, pport, timeout=timeout or 5.0, username=user, password=password)
+            except Exception:
+                pass
+        raise
+
+
+def custom_proxy_exit_ip(timeout: float) -> str:
+    """Check the selected proxy directly, without switching entries or falling back to another route."""
+    import ipaddress
+    import ssl
+    from http.client import HTTPSConnection, HTTPException
+
+    cfg = get_egress_config()
+    raw = str(cfg.get("custom_proxy") or "")
+    if cfg.get("mode") != "custom" or not has_valid_proxy(raw):
+        return ""
+    entries = parse_proxy_entries(raw)
+    host = "api64.ipify.org"
+    context = ssl.create_default_context()
+    conn = HTTPSConnection(host, timeout=timeout, context=context)
+    try:
+        with _open_custom_entry(host, 443, entries[_current_index(len(entries))], cfg.get("custom_type", "socks5").lower(), timeout) as sock:
+            sock.settimeout(timeout)
+            with context.wrap_socket(sock, server_hostname=host) as conn.sock:
+                conn.request("GET", "/")
+                with conn.getresponse() as response:
+                    if response.status == 200:
+                        return str(ipaddress.ip_address(response.read(64).decode("ascii").strip()))
+    except (OSError, HTTPException, ValueError):
+        pass
+    finally:
+        conn.close()
+    return ""
 
 
 def open_multi_egress_upstream(host: str, port: int, warp_fallback_fn) -> socket.socket:
@@ -309,24 +374,10 @@ def open_multi_egress_upstream(host: str, port: int, warp_fallback_fn) -> socket
 
         for _ in range(tries):
             entry, idx, tot = get_current_custom_entry()
-            phost, pport, user, pwd = entry["host"], entry["port"], entry["user"], entry["password"]
-            if (entry["scheme"] or list_type) == "http":
-                try:
-                    return open_http_proxy_tunnel(host, port, phost, pport, timeout=8.0, username=user, password=pwd)
-                except Exception as e:
-                    last_err = e
-            else:
-                try:
-                    return open_socks5_tunnel(host, port, socks_host=phost, socks_port=pport, timeout=4.0,
-                                              username=user, password=pwd)
-                except Exception as e:
-                    last_err = e
-                    # Seamlessly fallback to HTTP CONNECT if SOCKS5 fails or was misconfigured
-                    if not entry["scheme"]:
-                        try:
-                            return open_http_proxy_tunnel(host, port, phost, pport, timeout=5.0, username=user, password=pwd)
-                        except Exception:
-                            pass
+            try:
+                return _open_custom_entry(host, port, entry, list_type)
+            except Exception as exc:
+                last_err = exc
             # If current node failed and we have more nodes, advance pool to next node
             if tot > 1:
                 rotate_custom_proxy()

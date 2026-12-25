@@ -1,4 +1,4 @@
-"""openhop usage summary: how many IPs people really use per day, so the coming "fichas" limit can be set from data.
+"""openhop usage summary: how many IPs people really use per day, so the shared addresses can be shared out from data.
 
 The guard counts what happens on this PC (new addresses, which of them were already used up, limits, 'continue'),
 per UTC hour, in guard\\usage_days.json. Once a day finished, a short anonymous summary of it goes to openhop.cfd.

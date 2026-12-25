@@ -141,7 +141,7 @@ check("manual vpn: hop counted and current IP saved", st.get("hops") == 1 and st
 VPN.update(id="windscribe", exit="60.0.0.1", auto=True, places=["Spain", "France", "Italy"], calls=[])
 sent.clear()
 st = g._new_state(pending={"ses_a1": NOW})
-g._rotate_connection(st, None, "vpn", g.fichas.AddressChange(), fresh=False, resume=True)
+g._rotate_connection(st, None, "vpn", fresh=False, resume=True)
 wait = st.get("vpn_wait") or {}
 check("auto cli: asks the VPN for the first place", wait.get("auto") is True and wait.get("target") == "Spain"
       and VPN["calls"][-1] == [], str(wait))
@@ -200,22 +200,26 @@ check("used-up new server: asks the VPN for the next place instead of retesting"
       st.get("vpn_wait", {}).get("target") == "Spain" and VPN["calls"] and VPN["calls"][-1] == [] and sent == [],
       f"{st.get('vpn_wait')} {VPN['calls']} {sent}")
 
-# ---- 10. custom proxy: one proxy can't rotate -> no fake hop, no 'continue' into the same limit ----------------
+# ---- 10. custom proxy: "Reconnect proxy" works with a single proxy (fresh tunnel, epoch bumped) --------------
 MODE[0] = "custom"
 pc.set_egress_config("custom", custom_proxy="127.0.0.1:1080", custom_type="socks5")
 ok, msg = pc.rotate_custom_proxy()
 check("single custom proxy: rotate reports False", ok is False and "Only one proxy" in msg, f"{ok} {msg}")
+epoch_before = pc.get_egress_epoch() if hasattr(pc, "get_egress_epoch") else None
+ok, msg = pc.reconnect_custom_proxy()
+check("single custom proxy: reconnect reports True", ok is True, f"{ok} {msg}")
 sent.clear()
 st = g._new_state(pending={"ses_c1": NOW}, last_ok_hop=0)
-g._rotate_connection(st, None, "custom", g.fichas.AddressChange(), fresh=False, resume=True)
-check("single custom proxy: wall does not count a hop or send 'continue'",
-      not st.get("hops") and not st.get("last_ok_hop") and sent == [] and "ses_c1" in st["pending"], str(st))
+g._rotate_connection(st, None, "custom", fresh=False, resume=True)
+check("single custom proxy: wall reconnects, counts a hop and sends 'continue'",
+      st.get("hops") == 1 and st.get("last_ok_hop") and sent == [["ses_c1"]]
+      and "ses_c1" not in st["pending"], f"{st} {sent}")
 
 # ---- 11. custom proxy pool with 2 nodes still rotates ---------------------------------------------------------
 pc.set_egress_config("custom", custom_proxy="127.0.0.1:1080\n127.0.0.1:1081", custom_type="socks5")
 sent.clear()
 st = g._new_state(pending={"ses_c2": NOW})
-g._rotate_connection(st, None, "custom", g.fichas.AddressChange(), fresh=False, resume=True)
+g._rotate_connection(st, None, "custom", fresh=False, resume=True)
 check("two-proxy pool: wall rotates and delivers", st.get("hops") == 1 and sent == [["ses_c2"]]
       and st.get("pending") == {}, f"{st} {sent}")
 

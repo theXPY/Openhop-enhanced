@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>openhop 4.0.2 · openhop.cfd</title>
+<title>openhop 4.1.0 · openhop.cfd</title>
 <style>
   /* Inter (latin subset, SIL Open Font License) embedded so it works offline */
   @font-face {
@@ -190,7 +190,6 @@
   [data-icon="lock"]      { --icon: var(--i-lock); }
   [data-icon="search"]    { --icon: var(--i-search); }
   [data-icon="plus"]      { --icon: var(--i-plus); }
-  [data-icon="coins"]     { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='9' cy='6' rx='6' ry='3'/><path d='M3 6v8c0 1.7 2.7 3 6 3h2M3 10c0 1.7 2.7 3 6 3h1'/><circle cx='17' cy='16' r='4'/></svg>"); }
   [data-icon="trophy"]    { --icon: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M7 4h10v5a5 5 0 0 1-10 0zm0 2H4v2a3 3 0 0 0 3 3m10-5h3v2a3 3 0 0 1-3 3m-5 3v5m-4 1h8'/></svg>"); }
   [data-icon="file"]      { --icon: var(--i-file); }
 
@@ -201,6 +200,9 @@
     --icon: var(--i-spin);
     animation: spin 0.8s linear infinite;
   }
+  /* Off because it can't be used right now (e.g. no valid proxy saved), not busy: keep its own icon, no spinner */
+  .action:disabled[data-unavailable][data-icon]::before { --icon: inherit; animation: none; }
+  .action:disabled[data-unavailable] { cursor: not-allowed; opacity: 0.55; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* ---------- Custom window frame (mechanics unchanged; restyled) ---------- */
@@ -868,7 +870,7 @@
      Drawn by TurboFx (JS). */
   .tb-fx { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; }
   .main { position: relative; z-index: 1; }
-  body:is([data-view="ranking"], [data-view="wallet"]) .tb-fx { visibility: hidden; }
+  body[data-view="ranking"] .tb-fx { visibility: hidden; }
   /* on the click: the stamp kicks and the hazard band revs, then both settle (no wait before the burst) */
   body.tb-fire .tb-mark { animation: tbCharge 520ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   @keyframes tbCharge { 0% { transform: scale(1.18); } 100% { transform: none; } }
@@ -882,139 +884,8 @@
   }
 
   /* ---------- Ranking view ---------- */
-  body:is([data-view="ranking"], [data-view="wallet"]) .layout { display: none !important; }
+  body[data-view="ranking"] .layout { display: none !important; }
   body:not([data-view="ranking"]) #rankView { display: none; }
-  body:not([data-view="wallet"]) #walletView { display: none; }
-  /* The Credits tab only shows once credits are really on (fichas.POLICY); while they only measure, it stays hidden. */
-  [data-set-view][hidden] { display: none !important; }
-  /* ---------- Credits (fichas) view ---------- */
-  .wallet { --w-tone: var(--amber); --w-text: var(--amber-text); max-width: 1040px; margin: 0 auto;
-            display: flex; flex-direction: column; gap: 14px; animation: rkIn 360ms var(--ease-out) both; }
-  .wallet [hidden] { display: none !important; }
-  .wallet.measuring { --w-tone: var(--info); --w-text: var(--info-text); }
-  .wallet.w-out { --w-tone: var(--warn); --w-text: var(--warn-text); }
-  .w-card {
-    --c: 12px; position: relative; display: flex; min-width: 0;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0) 45%), var(--g-surface);
-    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
-  }
-  .w-hero { background: linear-gradient(100deg, rgba(242, 179, 24, 0.075), rgba(0, 0, 0, 0) 55%), var(--g-surface); }
-  .wallet.measuring .w-hero { background: linear-gradient(100deg, rgba(111, 168, 214, 0.07), rgba(0, 0, 0, 0) 55%), var(--g-surface); }
-  .wallet.w-out .w-hero { background: linear-gradient(100deg, rgba(240, 125, 58, 0.08), rgba(0, 0, 0, 0) 55%), var(--g-surface); }
-  .w-band { width: 6px; flex-shrink: 0; background: var(--w-tone); }
-  .wallet.w-out .w-band { background: repeating-linear-gradient(-45deg, var(--warn) 0 7px, #3a2416 7px 14px); }
-  .w-body { flex: 1; min-width: 0; padding: 16px 22px 18px; display: flex; flex-direction: column; gap: 14px; }
-  .w-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-  .w-kicker { font-family: var(--display); font-size: 11.5px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--dim); }
-  .w-tag { color: var(--w-text); border-color: color-mix(in srgb, var(--w-tone) 45%, transparent); background: color-mix(in srgb, var(--w-tone) 11%, transparent); }
-  .w-head .btn { margin-left: auto; }
-  .w-msg { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
-
-  /* Big counter + meter (or the three phases while measuring) */
-  .w-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 30px; align-items: center; }
-  .w-count { display: flex; flex-direction: column; min-width: 150px; }
-  .w-num { display: flex; align-items: baseline; gap: 6px; font-family: var(--display); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
-  .w-num b { font-size: 68px; font-weight: 600; color: var(--w-text); letter-spacing: -1px; }
-  .w-num span { font-size: 26px; color: var(--dim); }
-  .w-num-lbl { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
-  .w-meter { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
-  .w-pips { display: flex; gap: 5px; height: 26px; }
-  .w-pip { flex: 1; min-width: 4px; background: var(--g-sunken); box-shadow: inset 0 0 0 1px var(--line-strong);
-           clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px); }
-  .w-pip.on { background: var(--g-amber); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
-  .w-pip.held { background: repeating-linear-gradient(-45deg, rgba(242, 179, 24, 0.55) 0 4px, rgba(242, 179, 24, 0.18) 4px 8px); }
-  .w-pip.next { background: repeating-linear-gradient(-45deg, rgba(242, 179, 24, 0.22) 0 4px, rgba(0, 0, 0, 0) 4px 8px), var(--g-sunken);
-                box-shadow: inset 0 0 0 1px var(--amber-line); animation: wNext 1.6s ease-in-out infinite; }
-  @keyframes wNext { 50% { box-shadow: inset 0 0 0 1px var(--amber); } }
-  .w-pips.bar { gap: 0; }
-  .w-pips.bar .w-pip { clip-path: none; }
-  .w-meter-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; font-size: 12.5px; color: var(--muted); }
-  .w-meter-foot b { font-family: var(--display); font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-  .w-refill b { color: var(--amber-text); }
-  .w-refill small { color: var(--dim); font-size: 12px; margin-left: 4px; }
-
-  .w-phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .w-phase { --c: 8px; position: relative; padding: 10px 12px 11px; background: var(--g-sunken); box-shadow: inset 0 0 0 1px var(--line);
-             clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c)); }
-  .w-phase .k { display: flex; align-items: center; gap: 7px; font-family: var(--display); font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--dim); }
-  .w-phase .k i { font-style: normal; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 2px; background: rgba(236, 233, 222, 0.06); color: var(--muted); font-size: 11px; letter-spacing: 0; }
-  .w-phase strong { display: block; margin-top: 5px; font-family: var(--display); font-size: 15px; font-weight: 600; color: var(--muted); }
-  .w-phase p { margin: 3px 0 0; font-size: 12px; color: var(--dim); line-height: 1.45; }
-  .w-phase.now { background: linear-gradient(180deg, rgba(111, 168, 214, 0.12), rgba(111, 168, 214, 0.04)); box-shadow: inset 0 0 0 1px var(--info-line), inset 0 -2px 0 var(--info); }
-  .w-phase.now .k { color: var(--info-text); }
-  .w-phase.now .k i { background: var(--info); color: var(--ink); }
-  .w-phase.now strong { color: var(--paper); }
-  .w-phase.now p { color: var(--muted); }
-
-  .w-queue { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--warn-line); background: var(--warn-soft);
-             border-radius: var(--r); font-size: 13px; color: var(--text); line-height: 1.45; }
-  .w-queue::before { content: ""; width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(240, 125, 58, 0.18); animation: wNext 1.6s ease-in-out infinite; }
-  .w-queue b { color: var(--warn-text); font-weight: 600; }
-
-  .w-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
-  .w-facts div { min-width: 0; }
-  .w-facts dt { font-family: var(--display); font-size: 10.5px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .w-facts dd { margin: 3px 0 0; font-family: var(--display); font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-  .w-facts dd small { font-family: var(--sans); font-size: 11.5px; font-weight: 400; color: var(--dim); margin-left: 5px; }
-
-  /* Activity by day + how it works */
-  .w-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-  .w-card .w-body { gap: 10px; }
-  .w-title { margin: 0; font-family: var(--display); font-size: 11.5px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--dim); }
-  .w-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-  .w-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 2px 5px; border-bottom: 1px solid var(--line-strong); }
-  .w-day-head b { font-family: var(--display); font-size: 13.5px; font-weight: 600; color: var(--paper); }
-  .w-day-head span { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .w-rows { list-style: none; margin: 0; padding: 0; }
-  .w-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .w-row:last-child { border-bottom: 0; }
-  .w-chip { justify-self: start; min-width: 32px; text-align: center; font-family: var(--display); font-size: 12.5px; font-weight: 600; line-height: 20px; padding: 0 5px;
-            border-radius: 2px; color: var(--muted); background: rgba(236, 233, 222, 0.05); box-shadow: inset 0 0 0 1px var(--line-strong); font-variant-numeric: tabular-nums; }
-  .w-chip.spent { color: var(--amber-text); background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
-  .w-chip.gain { color: var(--ok-text); background: var(--ok-soft); box-shadow: inset 0 0 0 1px var(--ok-line); }
-  .w-row .what { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .w-row time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
-  .w-empty { margin: 4px 0 2px; padding: 16px; border: 1px dashed var(--line-strong); border-radius: var(--r); font-size: 13px; color: var(--muted); line-height: 1.5; }
-  .w-more { margin: 0; font-size: 12px; color: var(--dim); }
-  .w-how { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .w-how li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-  .w-how li:first-child { padding-top: 2px; }
-  .w-how li:last-child { border-bottom: 0; padding-bottom: 0; }
-  .w-how li::before { content: ""; width: 16px; height: 16px; margin-top: 1px; background: var(--w-text); opacity: 0.9;
-                      -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
-  .w-how b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
-  .w-how span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-  .w-card .btn { align-self: flex-start; }
-
-  /* Price by hour (later): 24 bars, the current hour marked. Hidden until there is data. */
-  .w-hours-hint { margin-left: auto; font-size: 12.5px; color: var(--amber-text); }
-  .w-hours-bars { list-style: none; margin: 0; padding: 20px 0 0; height: 116px; box-sizing: border-box; display: flex; align-items: flex-end; gap: 3px;
-                  border-bottom: 1px solid var(--line-strong); }
-  .w-hours-bars li { position: relative; flex: 1; min-width: 0; height: calc(var(--h, 0) * 100%); min-height: 3px;
-                     background: var(--g-sunken); box-shadow: inset 0 0 0 1px var(--line-strong); }
-  .w-hours-bars li.low { background: var(--ok-soft); box-shadow: inset 0 0 0 1px var(--ok-line); }
-  .w-hours-bars li.mid { background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
-  .w-hours-bars li.high { background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--warn-line); }
-  .w-hours-bars li.now { background: var(--g-amber); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
-  .w-hours-bars li.now::after { content: attr(data-now); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 4px;
-                                font-family: var(--display); font-size: 10.5px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase;
-                                color: var(--amber-text); white-space: nowrap; }
-  .w-hours-axis { position: relative; height: 15px; margin-top: -4px; font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .w-hours-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-  .w-hours-axis span:nth-child(1) { left: 0; transform: none; }
-  .w-hours-axis span:nth-child(2) { left: 25%; }
-  .w-hours-axis span:nth-child(3) { left: 50%; }
-  .w-hours-axis span:nth-child(4) { left: 75%; }
-  .w-hours-axis span:nth-child(5) { right: 0; transform: none; }
-  .w-hours-key { list-style: none; margin: 0; padding: 0; display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
-  .w-hours-key li { display: flex; align-items: center; gap: 6px; }
-  .w-hours-key li::before { content: ""; width: 10px; height: 10px; border-radius: 1px; }
-  .w-hours-key .low::before { background: var(--ok-soft); box-shadow: inset 0 0 0 1px var(--ok-line); }
-  .w-hours-key .mid::before { background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
-  .w-hours-key .high::before { background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--warn-line); }
-  @media (max-width: 900px) { .w-grid { grid-template-columns: minmax(0, 1fr); } .w-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (prefers-reduced-motion: reduce) { .w-pip.next, .w-queue::before, .wallet { animation: none; } }
-  #walletWaitNote[hidden] { display: none; }
   .rk { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; animation: rkIn 360ms var(--ease-out) both; }
   @keyframes rkIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .rk-card {
@@ -2098,7 +1969,7 @@
         <path d="M41 41.5 H51 Q68.5 41.5 68.5 59 V83" fill="none" stroke="#1f2125" stroke-width="15"/>
       </svg>
       <div class="wordmark"><span>open</span><b>hop</b></div>
-      <button id="appVersion" class="ver" data-tip="checkUpdate">v4.0.2</button>
+      <button id="appVersion" class="ver" data-tip="checkUpdate">v4.1.0</button>
     </div>
     <div class="top-spacer"></div>
     <div class="top-right">
@@ -2113,7 +1984,6 @@
       <div class="view-switch" role="group" data-tip="view">
         <button data-set-view="simple" data-icon="monitor" data-i18n-title="view.simple"><span data-i18n="view.simple">Simple</span></button>
         <button data-set-view="advanced" data-icon="wrench" data-i18n-title="view.advanced"><span data-i18n="view.advanced">Advanced</span></button>
-        <button id="walletTabBtn" data-set-view="wallet" hidden data-icon="coins" data-i18n-title="view.wallet"><span data-i18n="view.wallet">Credits</span></button>
         <button data-set-view="ranking" data-icon="trophy" data-i18n-title="view.ranking"><span data-i18n="view.ranking">Ranking</span></button>
       </div>
       <button id="btnRefresh" class="btn btn-sm btn-ghost btn-icon" data-icon="rotate" data-tip="refresh" data-i18n-title="refresh"></button>
@@ -2164,15 +2034,11 @@
             <button id="btnFixAll" class="btn btn-solid" data-icon="wrench" data-tip="fixAll" style="display:none"></button>
           </div>
           <div id="healthIssues" class="health-issues"></div>
-          <div id="walletWaitNote" class="health-lasterr" hidden>
-            <span data-i18n="wallet.waiting">Your chats are waiting for a credit to refill.</span>
-            <button id="showWallet" class="link-btn" data-i18n="wallet.show">See credits</button>
-          </div>
           <div id="healthLastErr" class="health-lasterr"></div>
           <dl class="facts">
             <div class="fact" data-tip="factConn"><dt data-i18n="fact.conn">Connection</dt><dd id="factConn">—</dd></div>
             <div class="fact" data-tip="factIp"><dt data-i18n="fact.ip">Your IP</dt><dd id="factIp" class="mono">—</dd></div>
-            <div class="fact" data-tip="factHops"><dt data-i18n="fact.hops">New IPs that worked</dt><dd id="factHops">—</dd></div>
+            <div class="fact" id="factHopsRow" data-tip="factHops"><dt data-i18n="fact.hops">New IPs that worked</dt><dd id="factHops">—</dd></div>
             <div class="fact" data-tip="factWork"><dt data-i18n="fact.work">Your work</dt><dd id="factWork">—</dd></div>
           </dl>
         </div>
@@ -2279,7 +2145,7 @@
               </div>
               <label class="switch"><input type="checkbox" id="chkAutoResume" checked /><span class="slider"></span></label>
             </div>
-            <div class="ctrl-row" data-view="advanced" data-tip="autoTor">
+            <div class="ctrl-row" data-view="advanced" data-tip="autoTor" data-warp-only>
               <div class="ctrl-info">
                 <div class="ctrl-title"><span data-i18n="ctl.autoTor">Switch to Tor when WARP runs out</span> <span id="autoTorTag" class="tag ok">…</span></div>
                 <div class="ctrl-desc" data-i18n="ctl.autoTorDesc">If every WARP address is used up, uses Tor until the daily reset, then goes back.</div>
@@ -2307,7 +2173,7 @@
               </div>
               <label class="switch"><input type="checkbox" id="chkFirewall" /><span class="slider"></span></label>
             </div>
-            <div class="ctrl-row" data-view="advanced" data-tip="strict">
+            <div class="ctrl-row" data-view="advanced" data-tip="strict" data-warp-only>
               <div class="ctrl-info">
                 <div class="ctrl-title"><span data-i18n="ctl.strict">Strict mode</span> <span id="strictTag" class="tag">…</span></div>
                 <div class="ctrl-desc" data-i18n="ctl.strictDesc">Never fall back to your normal internet. Safer, but more errors.</div>
@@ -2457,7 +2323,7 @@
             <div id="adapterV6" class="stat-value">—</div>
             <div class="stat-sub"><span id="adapterSub"></span></div>
           </div>
-          <div class="stat" data-tip="cardEdge">
+          <div class="stat" data-tip="cardEdge" data-warp-only>
             <div class="stat-label">
               <span data-i18n="card.edge">OpenCode server</span>
               <button id="btnRerollEdge" class="btn btn-xs" data-icon="dice" data-tip="reroll" data-i18n="btn.reroll">Re-roll</button>
@@ -2467,7 +2333,7 @@
               <select id="edgeSelect" class="edge-select" data-tip="edgeSelect"><option value="auto" data-i18n="edge.auto">Automatic (random)</option></select>
             </div>
           </div>
-          <div class="stat" data-tip="cardStats">
+          <div class="stat" data-tip="cardStats" data-warp-only>
             <div class="stat-label"><span data-i18n="card.stats">New IPs &amp; saved work</span><span id="hopsTag" class="tag ok">0</span></div>
             <div id="dbSummary" class="stat-value num">—</div>
             <div class="stat-sub"><span id="blacklistSummary"></span><span id="lastHopText"></span></div>
@@ -2480,10 +2346,10 @@
         <div class="tool-group">
           <h2 class="label" data-i18n="sec.troubleshoot">Troubleshoot</h2>
           <div class="btn-group">
-            <button id="btnWarpToggle" class="btn btn-sm" data-icon="power" data-tip="warpToggle" data-i18n="btn.warpConnect">Connect WARP</button>
-            <button id="btnRepairWarp" class="btn btn-sm" data-icon="wrench" data-tip="repairWarp" data-i18n="btn.repairWarp">Repair WARP</button>
+            <button id="btnWarpToggle" class="btn btn-sm" data-icon="power" data-tip="warpToggle" data-i18n="btn.warpConnect" data-warp-only>Connect WARP</button>
+            <button id="btnRepairWarp" class="btn btn-sm" data-icon="wrench" data-tip="repairWarp" data-i18n="btn.repairWarp" data-warp-only>Repair WARP</button>
             <button id="btnFixService" class="btn btn-sm" data-icon="plug" data-tip="fixService" data-i18n="btn.fixPort">Fix port conflict</button>
-            <button id="btnDeepReset" class="btn btn-sm btn-danger" data-icon="zap" data-tip="deepReset" data-i18n="btn.deepReset">Deep reset</button>
+            <button id="btnDeepReset" class="btn btn-sm btn-danger" data-icon="zap" data-tip="deepReset" data-i18n="btn.deepReset" data-warp-only>Deep reset</button>
           </div>
         </div>
         <div class="tool-group">
@@ -2611,79 +2477,6 @@
         <button id="btnShowAdvanced" class="link-btn" data-icon="arrow" data-i18n="simple.more">Show connection type, logs and repair tools</button>
       </div>
 
-    </div>
-
-    <!-- Credits (fichas). Data: fichas_status() -> src/fichas.py snapshot(). -->
-    <div id="walletView" class="wallet measuring">
-      <section class="w-card w-hero" aria-labelledby="walletTitle">
-        <div class="w-band"></div>
-        <div class="w-body">
-          <div class="w-head">
-            <h2 id="walletTitle" class="w-kicker" data-i18n="wallet.kicker">Your credits</h2>
-            <span id="walletTag" class="tag w-tag" hidden></span>
-            <button id="walletContact" class="btn btn-sm" data-icon="flag" data-i18n="wallet.contact" hidden>Ask for more credits</button>
-          </div>
-          <p id="walletMessage" class="w-msg" role="status"></p>
-          <div id="walletMain" class="w-main" hidden>
-            <div class="w-count">
-              <div class="w-num"><b id="walletNum">0</b><span id="walletCap"></span></div>
-              <div id="walletNumLbl" class="w-num-lbl"></div>
-            </div>
-            <div id="walletMeter" class="w-meter" hidden>
-              <div id="walletPips" class="w-pips" aria-hidden="true"></div>
-              <div class="w-meter-foot">
-                <span id="walletLeft"></span>
-                <span class="w-refill"><span id="walletRefillLbl"></span> <b id="walletRefill"></b><small id="walletRefillAt"></small></span>
-              </div>
-            </div>
-            <ol id="walletPhases" class="w-phases" hidden>
-              <li class="w-phase now"><div class="k"><i>1</i><span data-i18n="wallet.ph1k">Now</span></div>
-                <strong data-i18n="wallet.ph1">Measuring</strong><p data-i18n="wallet.ph1d">We count new shared IPs. No limit.</p></li>
-              <li class="w-phase"><div class="k"><i>2</i><span data-i18n="wallet.ph2k">In 2–3 weeks</span></div>
-                <strong data-i18n="wallet.ph2">Fair numbers</strong><p data-i18n="wallet.ph2d">How many credits and how fast they refill.</p></li>
-              <li class="w-phase"><div class="k"><i>3</i><span data-i18n="wallet.ph3k">After that</span></div>
-                <strong data-i18n="wallet.ph3">Credits on</strong><p data-i18n="wallet.ph3d">Each new shared IP uses one. They refill on their own.</p></li>
-            </ol>
-          </div>
-          <div id="walletQueue" class="w-queue" hidden></div>
-          <dl id="walletFacts" class="w-facts" hidden></dl>
-        </div>
-      </section>
-      <!-- Price by hour: slot only, nothing fills it yet (docs/idea-mercado-de-fichas.md). When fichas.snapshot()
-           sends the 24 hourly tiers: fill #walletHoursBars with 24 <li class="low|mid|high"> (hour 0 first), each with
-           style="--h: 0..1" (bar height); give the current hour the class "now" and data-now="${t('wallet.hoursNow')}";
-           set #walletHoursHint to t("wallet.hoursCheap", { time }); then unhide #walletHours. -->
-      <section id="walletHours" class="w-card w-hours" aria-labelledby="walletHoursTitle" hidden>
-        <div class="w-body">
-          <div class="w-head">
-            <h2 id="walletHoursTitle" class="w-title" data-i18n="wallet.hoursTitle">Price by hour</h2>
-            <span id="walletHoursHint" class="w-hours-hint"></span>
-          </div>
-          <ol id="walletHoursBars" class="w-hours-bars" aria-hidden="true"></ol>
-          <div class="w-hours-axis" aria-hidden="true"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-          <ul class="w-hours-key">
-            <li class="low" data-i18n="wallet.hoursLow">Cheap</li>
-            <li class="mid" data-i18n="wallet.hoursMid">Normal</li>
-            <li class="high" data-i18n="wallet.hoursHigh">Expensive</li>
-          </ul>
-        </div>
-      </section>
-      <div id="walletLower" class="w-grid" hidden>
-        <section class="w-card" aria-labelledby="walletHistoryTitle">
-          <div class="w-body">
-            <h2 id="walletHistoryTitle" class="w-title" data-i18n="wallet.history">Activity</h2>
-            <p id="walletEmpty" class="w-empty" hidden></p>
-            <ol id="walletHistory" class="w-days"></ol>
-            <p id="walletMore" class="w-more" hidden></p>
-          </div>
-        </section>
-        <section class="w-card" aria-labelledby="walletHowTitle">
-          <div class="w-body">
-            <h2 id="walletHowTitle" class="w-title"></h2>
-            <ul id="walletHow" class="w-how"></ul>
-          </div>
-        </section>
-      </div>
     </div>
 
     <!-- Ranking (opt-in; src/rank.py). Every text from the server goes in with textContent. -->
@@ -2906,93 +2699,10 @@
      ====================================================================== */
   const STRINGS = {
     en: {
-      "app.version": "v4.0.2",
+      "app.version": "v4.1.0",
       "view.simple": "Simple",
       "view.advanced": "Advanced",
-      "view.wallet": "Credits",
       "view.ranking": "Ranking",
-      "wallet.kicker": "Your credits",
-      "wallet.loading": "Checking your credits…",
-      "wallet.error": "Credits couldn't be loaded. Try again in a moment.",
-      "wallet.measuring": "We're measuring how many new shared IPs get used. Until then there's no limit: change IP as often as you need.",
-      "wallet.active": "Each new shared IP uses one credit. They refill on their own, up to {cap}.",
-      "wallet.waiting": "Your chats are waiting for a credit to refill.",
-      "wallet.show": "See credits",
-      "wallet.tagMeasuring": "Measuring · no limit",
-      "wallet.tagActive": "Active",
-      "wallet.tagEmpty": "No credits left",
-      "wallet.tagWaiting": "Chats waiting",
-      "wallet.numActive": "credits left",
-      "wallet.numMeasuring": "new shared IPs today",
-      "wallet.numMeasuring1": "new shared IP today",
-      "wallet.left": "{n} of {cap} ready to use",
-      "wallet.refill": "Next credit",
-      "wallet.full": "Full: nothing to refill",
-      "wallet.changing": "IP change in progress",
-      "wallet.soon": "in a moment",
-      "wallet.inMin": "in {n} min",
-      "wallet.inHour": "in {h} h",
-      "wallet.inHourMin": "in {h} h {m} min",
-      "wallet.queue": "Your chats are on hold, nothing is lost. They carry on by themselves with the next credit:",
-      "wallet.ph1k": "Now",
-      "wallet.ph1": "Measuring",
-      "wallet.ph1d": "We count new shared IPs. No limit.",
-      "wallet.ph2k": "In 2–3 weeks",
-      "wallet.ph2": "Fair numbers",
-      "wallet.ph2d": "How many credits, and how fast they refill.",
-      "wallet.ph3k": "After that",
-      "wallet.ph3": "Credits on",
-      "wallet.ph3d": "Each new shared IP uses one. They refill on their own.",
-      "wallet.fToday": "Today",
-      "wallet.fWeek": "Last 7 days",
-      "wallet.fAvg": "Daily average",
-      "wallet.fLast": "Last new IP",
-      "wallet.fRefilled": "Refilled today",
-      "wallet.fLimit": "Limit",
-      "wallet.fNoLimit": "None for now",
-      "wallet.fIps": "new IPs",
-      "wallet.fPerDay": "IPs a day",
-      "wallet.fCredits": "credits",
-      "wallet.fNone": "None yet",
-      "wallet.contact": "Ask for more credits",
-      "wallet.contactDraft": "I'd like to request more credits.\n\n",
-      "wallet.history": "Activity",
-      "wallet.today": "Today",
-      "wallet.yesterday": "Yesterday",
-      "wallet.sumIp": "{n} new IPs",
-      "wallet.sumIp1": "1 new IP",
-      "wallet.sumGain": "+{n} credits",
-      "wallet.rowIp": "New shared IP",
-      "wallet.rowRefill": "Credit refilled",
-      "wallet.rowRefillN": "Credits refilled",
-      "wallet.rowBonus": "Extra for a tough day",
-      "wallet.empty": "No activity yet. Every new shared IP and every refill will show up here.",
-      "wallet.emptyMeasuring": "No new shared IPs yet. When openhop gets you one, it shows up here with its time.",
-      "wallet.more": "Showing the latest {n} changes.",
-      "wallet.howMeasuring": "What we measure",
-      "wallet.h1m": "Each new shared IP",
-      "wallet.h1md": "Every time openhop gets you a new IP through WARP or Tor, it's noted here.",
-      "wallet.h2m": "Never your IP address",
-      "wallet.h2md": "Only the time is kept, on this PC, for 30 days.",
-      "wallet.h3m": "Your own proxy or VPN doesn't count",
-      "wallet.h3md": "Changes made through your own connection are never counted.",
-      "wallet.h4m": "Why",
-      "wallet.h4md": "Shared IPs are used by everyone. With real numbers we can set a fair limit that keeps them working.",
-      "wallet.howActive": "How credits work",
-      "wallet.h1a": "1 credit = 1 new shared IP",
-      "wallet.h1ad": "It's only used when openhop really gets you a different address.",
-      "wallet.h2a": "They refill on their own",
-      "wallet.h2ad": "One comes back at a time, up to {cap}. You don't have to do anything.",
-      "wallet.h3a": "Out of credits? Nothing is lost",
-      "wallet.h3ad": "Your chats wait and carry on by themselves when a credit comes back.",
-      "wallet.h4a": "Your own proxy or VPN is free",
-      "wallet.h4ad": "Changes made through your own connection don't use credits.",
-      "wallet.hoursTitle": "Price by hour",
-      "wallet.hoursNow": "Now",
-      "wallet.hoursCheap": "Cheaper from {time}",
-      "wallet.hoursLow": "Cheap",
-      "wallet.hoursMid": "Normal",
-      "wallet.hoursHigh": "Expensive",
       "rk.kicker": "Ranking",
       "rk.joinTitle": "See who gets the most out of openhop",
       "rk.joinText": "Join with a nickname and openhop adds your OpenCode tokens and new IPs to a weekly ranking. Only inside the app, never on a website. It's optional and you can leave any time.",
@@ -3139,6 +2849,8 @@
       "inc.fixing": "Address {n} of up to {max} · {time} so far",
       "inc.first": "Getting a new IP · {time} so far",
       "inc.checking": "Checking the new IP · {time} so far",
+      "inc.proxy": "Retrying through your proxy · {time} so far",
+      "inc.proxyPaused": "Automatic reconnect paused until {at}",
       "inc.paused": "Trying again by itself at {at} (in {mins} min)",
       "inc.pausedBack": "Trying again by itself at {at} (in {mins} min) · OpenCode refills addresses around {back}",
       "sev.bad": "Problem",
@@ -3163,6 +2875,11 @@
       "fact.conn": "Connection",
       "fact.ip": "Your IP",
       "fact.hops": "New IPs that worked",
+      "fact.proxyRetries": "Automatic reconnect",
+      "fact.vpnServers": "Server changes",
+      "fact.vpnApp": "In your VPN app",
+      "fact.wgApp": "Choose a tunnel in openhop",
+      "fact.proxySample": "Proxy test IP",
       "fact.work": "Your work",
       "fact.last": "last {time}",
       "fact.work.value": "{p} projects · {s} chats",
@@ -3189,6 +2906,11 @@
       "act.hopBusy": "Getting a new IP…",
       "act.vpn": "Manage VPN",
       "act.vpnSub": "Open your connection settings",
+      "act.vpnOpen": "Open your VPN",
+      "act.wg": "Choose VPN tunnel",
+      "act.proxy": "Reconnect proxy",
+      "act.proxySub": "Opens a fresh connection through your proxy",
+      "act.proxyBusy": "Reconnecting the proxy…",
 
       "sec.protection": "Protection",
       "sec.conn": "Connection type",
@@ -3232,7 +2954,7 @@
       "tag.turboPaused": "Paused",
       "tag.turboNA": "Not with this connection",
       "app.turboPausedMsg": "Paused: no connection to openhop.cfd. openhop works as always, and Turbo comes back by itself.",
-      "app.turboNAMsg": "Turbo works with WARP, Tor and Your VPN. With a custom proxy it does nothing.",
+      "app.turboNAMsg": "Your proxy has its own automatic reconnect setting under Protection.",
       "ctl.svc": "Protect the Desktop app",
       "ctl.svcDesc": "Makes OpenCode Desktop use the protected connection.",
       "ctl.autostart": "Protect from sign-in",
@@ -3433,6 +3155,19 @@
       "custom.busyNext": "Switching…",
       "custom.pool": "{n} proxies in the list · using {node}",
       "custom.single": "One proxy. Paste several (one per line) or import a list to switch between them automatically.",
+      "custom.guard": "Reconnect at the free limit",
+      "custom.guardDesc": "Reconnects through your proxy. With a list, openhop tries the next entry.",
+      "custom.try.connecting": "Opening a fresh connection · {at}",
+      "custom.try.ready": "Reconnect requested. Retry in OpenCode · {at}",
+      "custom.try.chat_retry": "Chat retry started. Check for a reply · {at}",
+      "custom.try.limited": "OpenCode still reports the free limit · {at}",
+      "custom.try.failed": "Couldn't request a reconnect · {at}",
+      "custom.try.resume_failed": "Retry the chat yourself in OpenCode · {at}",
+      "custom.checkFailed": "The proxy connection could not be verified",
+      "custom.checking": "Testing the selected proxy",
+      "custom.selected": "Selected proxy {addr} ({type})",
+      "custom.paused": "Paused",
+      "tip.reconnectProxy": ["Reconnect proxy", "Open a fresh connection through your proxy or go to the next entry in your list."],
       "clean.loading": "Loading…",
       "clean.test": "Test speed",
       "clean.apply": "Use selected",
@@ -3590,7 +3325,7 @@
       "tip.brand": ["openhop", "Keeps OpenCode working on the free plan: when you hit the limit, it gets you a new IP and your chat carries on.", "Routes OpenCode through Cloudflare WARP, Tor or your own proxy. openhop.cfd · based on the original by Avatar (ShadowySphinX)."],
       "tip.pill": ["Connection status", "Green means OpenCode is protected and working. Red means something needs fixing: the big panel below says what.", "Local proxy on 127.0.0.1:41987, over WARP, Tor or your own proxy."],
       "tip.master": ["openhop on/off", "Turns all of openhop off or on. Off: OpenCode works as if openhop weren't installed.", "Stops Keeper and Guard, removes the proxy from OpenCode's service.json; remembered across restarts (lane/openhop_off.json)."],
-      "tip.view": ["Views", "Switch between Simple, Advanced, Credits and Ranking. Your choice is remembered."],
+      "tip.view": ["Views", "Switch between Simple, Advanced and Ranking. Your choice is remembered."],
       "tip.refresh": ["Check again now", "Re-checks everything right away instead of waiting for the next automatic check.", "WARP status, public IPv6 via api64.ipify.org, the opencode.ai server list and the logs."],
       "tip.health": ["Status at a glance", "Tells you in plain words whether OpenCode can work right now. If something is wrong, it says what and gives you a button to fix it."],
       "tip.fixAll": ["Fix everything", "Runs every suggested fix, one after another, and tells you how it went."],
@@ -3678,90 +3413,7 @@
     es: {
       "view.simple": "Simple",
       "view.advanced": "Avanzado",
-      "view.wallet": "Fichas",
       "view.ranking": "Ranking",
-      "wallet.kicker": "Tus fichas",
-      "wallet.loading": "Consultando tus fichas…",
-      "wallet.error": "No se pudieron consultar las fichas. Vuelve a probar en un momento.",
-      "wallet.measuring": "Estamos midiendo cuántas IPs compartidas nuevas se usan. Mientras tanto no hay límite: cambia de IP todas las veces que necesites.",
-      "wallet.active": "Cada IP compartida nueva gasta una ficha. Se recargan solas, hasta {cap}.",
-      "wallet.waiting": "Tus chats están esperando a que se recargue una ficha.",
-      "wallet.show": "Ver fichas",
-      "wallet.tagMeasuring": "Midiendo · sin límite",
-      "wallet.tagActive": "Activas",
-      "wallet.tagEmpty": "Sin fichas",
-      "wallet.tagWaiting": "Chats en espera",
-      "wallet.numActive": "fichas disponibles",
-      "wallet.numMeasuring": "IPs compartidas nuevas hoy",
-      "wallet.numMeasuring1": "IP compartida nueva hoy",
-      "wallet.left": "{n} de {cap} listas para usar",
-      "wallet.refill": "Próxima ficha",
-      "wallet.full": "Lleno: no hay nada que recargar",
-      "wallet.changing": "Cambio de IP en curso",
-      "wallet.soon": "en un momento",
-      "wallet.inMin": "en {n} min",
-      "wallet.inHour": "en {h} h",
-      "wallet.inHourMin": "en {h} h {m} min",
-      "wallet.queue": "Tus chats están en espera, no se pierde nada. Siguen solos con la próxima ficha:",
-      "wallet.ph1k": "Ahora",
-      "wallet.ph1": "Medimos",
-      "wallet.ph1d": "Contamos las IPs compartidas nuevas. Sin límite.",
-      "wallet.ph2k": "En 2–3 semanas",
-      "wallet.ph2": "Cifras justas",
-      "wallet.ph2d": "Cuántas fichas hay y cada cuánto se recargan.",
-      "wallet.ph3k": "Después",
-      "wallet.ph3": "Fichas activas",
-      "wallet.ph3d": "Cada IP compartida nueva gasta una. Se recargan solas.",
-      "wallet.fToday": "Hoy",
-      "wallet.fWeek": "Últimos 7 días",
-      "wallet.fAvg": "Media al día",
-      "wallet.fLast": "Última IP nueva",
-      "wallet.fRefilled": "Recargadas hoy",
-      "wallet.fLimit": "Límite",
-      "wallet.fNoLimit": "Ninguno por ahora",
-      "wallet.fIps": "IPs nuevas",
-      "wallet.fPerDay": "IPs al día",
-      "wallet.fCredits": "fichas",
-      "wallet.fNone": "Ninguna aún",
-      "wallet.contact": "Pedir más fichas",
-      "wallet.contactDraft": "Me gustaría pedir más fichas.\n\n",
-      "wallet.history": "Actividad",
-      "wallet.today": "Hoy",
-      "wallet.yesterday": "Ayer",
-      "wallet.sumIp": "{n} IPs nuevas",
-      "wallet.sumIp1": "1 IP nueva",
-      "wallet.sumGain": "+{n} fichas",
-      "wallet.rowIp": "IP compartida nueva",
-      "wallet.rowRefill": "Ficha recargada",
-      "wallet.rowRefillN": "Fichas recargadas",
-      "wallet.rowBonus": "Extra por un día difícil",
-      "wallet.empty": "Todavía no hay actividad. Aquí saldrá cada IP compartida nueva y cada recarga.",
-      "wallet.emptyMeasuring": "Todavía no hay IPs compartidas nuevas. Cuando openhop te consiga una, saldrá aquí con su hora.",
-      "wallet.more": "Se muestran los {n} cambios más recientes.",
-      "wallet.howMeasuring": "Qué medimos",
-      "wallet.h1m": "Cada IP compartida nueva",
-      "wallet.h1md": "Cada vez que openhop te consigue una IP nueva por WARP o Tor, se apunta aquí.",
-      "wallet.h2m": "Nunca tu dirección IP",
-      "wallet.h2md": "Solo se guarda la hora, en este PC, durante 30 días.",
-      "wallet.h3m": "Tu proxy o VPN no cuenta",
-      "wallet.h3md": "Los cambios por tu propia conexión no se cuentan nunca.",
-      "wallet.h4m": "Por qué",
-      "wallet.h4md": "Las IPs compartidas las usamos todos. Con cifras reales podemos poner un límite justo que las mantenga funcionando.",
-      "wallet.howActive": "Cómo funcionan",
-      "wallet.h1a": "1 ficha = 1 IP compartida nueva",
-      "wallet.h1ad": "Solo se gasta cuando openhop te consigue de verdad una dirección distinta.",
-      "wallet.h2a": "Se recargan solas",
-      "wallet.h2ad": "Vuelven de una en una, hasta {cap}. No tienes que hacer nada.",
-      "wallet.h3a": "¿Sin fichas? No se pierde nada",
-      "wallet.h3ad": "Tus chats esperan y siguen solos cuando vuelve una ficha.",
-      "wallet.h4a": "Tu proxy o VPN propio es gratis",
-      "wallet.h4ad": "Los cambios por tu propia conexión no gastan fichas.",
-      "wallet.hoursTitle": "Precio por hora",
-      "wallet.hoursNow": "Ahora",
-      "wallet.hoursCheap": "Más barato a partir de las {time}",
-      "wallet.hoursLow": "Barata",
-      "wallet.hoursMid": "Normal",
-      "wallet.hoursHigh": "Cara",
       "rk.kicker": "Ranking",
       "rk.joinTitle": "Mira quién le saca más partido a openhop",
       "rk.joinText": "Únete con un apodo y openhop suma tus tokens de OpenCode y tus IPs nuevas a un ranking semanal. Solo dentro de la app, nunca en una web. Es opcional y puedes salir cuando quieras.",
@@ -3908,6 +3560,8 @@
       "inc.fixing": "Dirección {n} de {max} como mucho · {time} hasta ahora",
       "inc.first": "Consiguiendo una IP nueva · {time} hasta ahora",
       "inc.checking": "Comprobando la IP nueva · {time} hasta ahora",
+      "inc.proxy": "Reintentando por tu proxy · {time} hasta ahora",
+      "inc.proxyPaused": "Reconexión automática en pausa hasta las {at}",
       "inc.paused": "Lo vuelve a intentar solo a las {at} (en {mins} min)",
       "inc.pausedBack": "Lo vuelve a intentar solo a las {at} (en {mins} min) · OpenCode recarga las direcciones sobre las {back}",
       "sev.bad": "Problema",
@@ -3932,6 +3586,11 @@
       "fact.conn": "Conexión",
       "fact.ip": "Tu IP",
       "fact.hops": "IPs que funcionaron",
+      "fact.proxyRetries": "Reconexión automática",
+      "fact.vpnServers": "Cambios de servidor",
+      "fact.vpnApp": "En la app de tu VPN",
+      "fact.wgApp": "Elige un túnel en openhop",
+      "fact.proxySample": "IP de la prueba del proxy",
       "fact.work": "Tu trabajo",
       "fact.last": "última {time}",
       "fact.work.value": "{p} proyectos · {s} chats",
@@ -3958,6 +3617,11 @@
       "act.hopBusy": "Consiguiendo una IP nueva…",
       "act.vpn": "Configurar VPN",
       "act.vpnSub": "Abre los ajustes de conexión",
+      "act.vpnOpen": "Abrir tu VPN",
+      "act.wg": "Elegir túnel de VPN",
+      "act.proxy": "Reconectar proxy",
+      "act.proxySub": "Abre una conexión nueva a través de tu proxy",
+      "act.proxyBusy": "Reconectando el proxy…",
 
       "sec.protection": "Protección",
       "sec.conn": "Tipo de conexión",
@@ -4001,7 +3665,7 @@
       "tag.turboPaused": "En pausa",
       "tag.turboNA": "No con esta conexión",
       "app.turboPausedMsg": "En pausa: no hay conexión con openhop.cfd. openhop funciona como siempre y Turbo vuelve solo.",
-      "app.turboNAMsg": "Turbo funciona con WARP, Tor y Tu VPN. Con un proxy propio no hace nada.",
+      "app.turboNAMsg": "Tu proxy tiene su propio ajuste de reconexión automática en Protección.",
       "ctl.svc": "Proteger la app Desktop",
       "ctl.svcDesc": "Hace que OpenCode Desktop use la conexión protegida.",
       "ctl.autostart": "Proteger al iniciar sesión",
@@ -4202,6 +3866,19 @@
       "custom.busyNext": "Cambiando…",
       "custom.pool": "{n} proxies en la lista · usando {node}",
       "custom.single": "Un solo proxy. Pega varios (uno por línea) o importa una lista para ir cambiando entre ellos automáticamente.",
+      "custom.guard": "Reconectar al llegar al límite",
+      "custom.guardDesc": "Reconecta a través de tu proxy. Si tienes una lista, prueba la siguiente entrada.",
+      "custom.try.connecting": "Abriendo una conexión nueva · {at}",
+      "custom.try.ready": "Reconexión solicitada. Reintenta en OpenCode · {at}",
+      "custom.try.chat_retry": "Reintento del chat iniciado. Comprueba si responde · {at}",
+      "custom.try.limited": "OpenCode sigue indicando el límite gratis · {at}",
+      "custom.try.failed": "No se pudo solicitar la reconexión · {at}",
+      "custom.try.resume_failed": "Reintenta el chat desde OpenCode · {at}",
+      "custom.checkFailed": "No se pudo verificar la conexión por el proxy",
+      "custom.checking": "Comprobando el proxy elegido",
+      "custom.selected": "Proxy elegido {addr} ({type})",
+      "custom.paused": "En pausa",
+      "tip.reconnectProxy": ["Reconectar proxy", "Abre otra conexión por tu proxy o pasa a la siguiente entrada de tu lista."],
       "clean.loading": "Cargando…",
       "clean.test": "Medir velocidad",
       "clean.apply": "Usar el elegido",
@@ -4357,7 +4034,7 @@
       "tip.brand": ["openhop", "Mantiene OpenCode funcionando en el plan gratis: cuando llegas al límite, te consigue una IP nueva y tu chat sigue.", "Hace pasar OpenCode por Cloudflare WARP, Tor o tu propio proxy. openhop.cfd · basado en el original de Avatar (ShadowySphinX)."],
       "tip.pill": ["Estado de la conexión", "Verde: OpenCode está protegido y funciona. Rojo: hay algo que arreglar; el panel grande de abajo dice qué.", "Proxy local en 127.0.0.1:41987, sobre WARP, Tor o tu propio proxy."],
       "tip.master": ["Encender/apagar openhop", "Apaga o enciende todo openhop. Apagado: OpenCode funciona como si openhop no estuviera instalado.", "Para Keeper y Guard y quita el proxy del service.json de OpenCode; se recuerda al reiniciar (lane/openhop_off.json)."],
-      "tip.view": ["Vistas", "Cambia entre Simple, Avanzado, Fichas y Ranking. Se recuerda lo que elijas."],
+      "tip.view": ["Vistas", "Cambia entre Simple, Avanzado y Ranking. Se recuerda lo que elijas."],
       "tip.refresh": ["Comprobar ahora", "Vuelve a comprobarlo todo ya, sin esperar a la siguiente comprobación automática.", "Estado de WARP, IPv6 pública con api64.ipify.org, la lista de servidores de opencode.ai y los registros."],
       "tip.health": ["Estado de un vistazo", "Te dice con palabras sencillas si OpenCode puede funcionar ahora mismo. Si algo va mal, te dice qué y te da un botón para arreglarlo."],
       "tip.fixAll": ["Arreglarlo todo", "Hace todos los arreglos sugeridos, uno detrás de otro, y te dice cómo ha ido."],
@@ -4495,8 +4172,7 @@
   const VIEW_KEY = "openhop.view";
   const viewButtons = document.querySelectorAll("[data-set-view]");
   function setView(view, persist = true) {
-    const walletTab = document.getElementById("walletTabBtn");
-    const tabs = ["advanced", "ranking"].concat(walletTab && !walletTab.hidden ? ["wallet"] : []);
+    const tabs = ["advanced", "ranking"];
     const v = tabs.includes(view) ? view : "simple";
     const viewChanged = persist && document.body.dataset.view !== v;
     document.body.dataset.view = v;
@@ -4509,7 +4185,6 @@
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     });
-    if (v === "wallet") loadWallet();
     if (v === "ranking") loadRanking();
     if (persist) {
       try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* storage unavailable: just don't remember */ }
@@ -4808,10 +4483,14 @@
       const mins = Math.max(1, Math.ceil(((inc.retry_at || now) - now) / 60));
       const hm = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const back = inc.back_at ? hm(inc.back_at) + (inc.back_to ? "–" + hm(inc.back_to) : "") : "";
-      text = t(back ? "inc.pausedBack" : "inc.paused", { at: hm(at.getTime() / 1000), mins, back });
+      const key = inc.mode === "custom" ? "inc.proxyPaused" : back ? "inc.pausedBack" : "inc.paused";
+      text = t(key, { at: hm(at.getTime() / 1000), mins, back });
       box.classList.remove("indeterminate");
       const left = Math.max(0, (inc.retry_at || now) - now);  // the pause is 3 min: fills up as the retry nears
       fill.style.width = Math.round(100 * (1 - Math.min(1, left / 180))) + "%";
+    } else if (inc.mode === "custom") {
+      text = t("inc.proxy", { time });
+      box.classList.add("indeterminate");
     } else if (phase === "checking") {
       text = t("inc.checking", { time });
       box.classList.add("indeterminate");
@@ -5099,7 +4778,17 @@
     const st = s.stats || { db: {} };
     const eg = s.egress || { mode: "warp" };
     const egressMode = eg.mode || "warp";
+    const customSelected = egressMode === "custom";
+    const vpnSelected = egressMode === "vpn";
+    const managedTunnel = vpnSelected && eg.vpn_id === "wireguard";
+    const ownConnection = customSelected || vpnSelected;
+    const routeTestOk = s.probe?.ok === true;
+    const routeTestFailed = s.probe?.ok === false;
+    const proxyProtocol = (eg.custom_protocol || eg.custom_type || "socks5").toUpperCase();
+    const incident = s.health?.incident || {};
+    const showWarpTools = !ownConnection;
     document.body.dataset.egress = egressMode;
+    document.querySelectorAll("[data-warp-only]").forEach((node) => { node.style.display = showWarpTools ? "" : "none"; });
     const wmode = String(w.mode || "");
     const warpScope = eg.warp_scope || "isolated";
     const isProxyMode = wmode.toLowerCase().includes("proxy") || warpScope === "isolated";
@@ -5111,14 +4800,16 @@
     const pillDot = $("overallDot");
     const pillTxt = $("overallText");
     const off = !!s.off;
-    const protectedConnection = egressMode === "tor" || egressMode === "custom" || (egressMode === "vpn"
-      ? eg.vpn_connected : w.connected && (w.is_cf || (w.adapter_v6 && !w.egress_v6)));
+    const protectedConnection = ownConnection ? routeTestOk && (customSelected ? eg.custom_valid : eg.vpn_connected)
+      : egressMode === "tor" || (w.connected && (w.is_cf || (w.adapter_v6 && !w.egress_v6)));
     let dot = "bad", pillKey = "pill.offline";
     if (off) { dot = ""; pillKey = "pill.off"; }
-    else if (w.rotating) { dot = "spin"; pillKey = "pill.rotating"; }
+    else if ((!ownConnection && w.rotating) || (customSelected && s.health?.hunting)) { dot = "spin"; pillKey = "pill.rotating"; }
     else if (s.health?.status === "bad") { pillKey = "pill.action"; }
     else if (protectedConnection) { dot = "ok"; pillKey = "pill.protected"; }
-    else if (egressMode !== "vpn" && w.connected) { dot = "warn"; pillKey = "pill.verifying"; }
+    else if ((customSelected && eg.custom_valid) || (vpnSelected && eg.vpn_connected) || (!ownConnection && w.connected)) {
+      dot = "warn"; pillKey = "pill.verifying";
+    }
     const ms = $("masterSwitch");
     ms.classList.toggle("off", off);
     ms.setAttribute("aria-checked", off ? "false" : "true");
@@ -5127,13 +4818,11 @@
     pillTxt.textContent = t(pillKey);
 
     renderHealth(s.health);
-    $("walletWaitNote").hidden = off || !s.fichas_wait;
-    if (walletSnapshot && document.body.dataset.view === "wallet") renderWallet();   // "chats waiting" comes with the state
 
     // Facts row
     const connName = off ? t("conn.direct")
       : egressMode === "tor" ? t("conn.tor")
-      : egressMode === "custom" ? t("conn.custom", { type: (eg.custom_type || "socks5").toUpperCase() })
+      : customSelected ? t("conn.custom", { type: proxyProtocol })
       : egressMode === "clean" ? t("conn.clean")
       : egressMode === "vpn" ? (eg.vpn_name || "VPN")
       : (warpScope === "isolated" ? t("conn.warpIso") : t("conn.warpTun"));
@@ -5142,7 +4831,7 @@
     let ipText;
     if (off) ipText = "—";
     else if (egressMode === "tor") ipText = w.egress_v6 || t("fact.viaTor");
-    else if (egressMode === "custom") ipText = w.egress_v6 || t("fact.viaProxy");
+    else if (customSelected) ipText = w.egress_v6 || t(w.checking_egress ? "fact.checking" : "fact.unknownIp");
     else if (egressMode === "vpn") ipText = !eg.vpn_connected ? t("fact.offline") : (w.egress_v6 || t("fact.checking"));
     else if (w.egress_v6) ipText = (w.egress_prefix ? blockLabel(w.egress_prefix) : w.egress_v6);
     else if (w.checking_egress) ipText = t("fact.checking");
@@ -5150,9 +4839,16 @@
     else ipText = w.connected ? t("fact.checking") : t("fact.offline");
     $("factIp").textContent = ipText;
     $("factIp").title = off ? "" : (w.egress_v6 || "");
+    $("factIp").previousElementSibling.textContent = t(customSelected ? "fact.proxySample" : "fact.ip");
     const hopsEl = $("factHops");
-    hopsEl.replaceChildren(String(st.hops || 0));
-    if (st.last_hop) hopsEl.append(el("span", "unit", "  · " + t("fact.last", { time: formatTime(st.last_hop) })));
+    $("factHopsRow").dataset.tip = ownConnection ? "" : "factHops";
+    hopsEl.previousElementSibling.textContent = t(customSelected ? "fact.proxyRetries" : vpnSelected ? "fact.vpnServers" : "fact.hops");
+    if (customSelected) hopsEl.textContent = t(incident.phase === "paused" ? "custom.paused" : sv.guard_running ? "tag.enabled" : "tag.off");
+    else if (vpnSelected) hopsEl.textContent = t(managedTunnel ? "fact.wgApp" : "fact.vpnApp");
+    else {
+      hopsEl.replaceChildren(String(st.hops || 0));
+      if (st.last_hop) hopsEl.append(el("span", "unit", "  · " + t("fact.last", { time: formatTime(st.last_hop) })));
+    }
     const db = st.db || {};
     $("factWork").textContent = t("fact.work.value", { p: db.projects || 0, s: db.sessions || 0 });
 
@@ -5163,9 +4859,11 @@
     const card1Label = $("cardEgressLabel");
     if (egressMode === "custom") {
       card1Label.textContent = t("card.ipCustom");
-      $("egressPrefix").textContent = eg.custom_current_node || "127.0.0.1:10808";
-      $("egressFull").textContent = w.egress_v6 ? t("eg.exit", { ip: w.egress_v6 }) : t("eg.poolRoute");
-      setTag($("egressTag"), t("eg.proxyOn"), "ok");
+      $("egressPrefix").textContent = eg.custom_valid ? eg.custom_current_node : "—";
+      $("egressFull").textContent = w.egress_v6 ? t("eg.exit", { ip: w.egress_v6 })
+        : t(routeTestFailed ? "custom.checkFailed" : "custom.checking");
+      setTag($("egressTag"), t(protectedConnection ? "eg.proxyOn" : routeTestFailed ? "eg.closed" : "eg.checkingTag"),
+        protectedConnection ? "ok" : routeTestFailed ? "bad" : "warn");
     } else if (egressMode === "tor") {
       card1Label.textContent = t("card.ipTor");
       $("egressPrefix").textContent = eg.tor_target || "127.0.0.1:9050";
@@ -5175,7 +4873,8 @@
       card1Label.textContent = t("card.ipVpn");
       $("egressPrefix").textContent = !eg.vpn_connected ? t("eg.offline") : (w.egress_v6 || t("eg.checking"));
       $("egressFull").textContent = eg.vpn_connected ? t("eg.vpnRoute", { name: eg.vpn_name || "VPN" }) : t("eg.vpnOff", { name: eg.vpn_name || "VPN" });
-      setTag($("egressTag"), t(eg.vpn_connected ? "eg.vpnOn" : "eg.closed"), eg.vpn_connected ? "ok" : "bad");
+      setTag($("egressTag"), t(protectedConnection ? "eg.vpnOn" : !eg.vpn_connected || routeTestFailed ? "eg.closed" : "eg.checkingTag"),
+        protectedConnection ? "ok" : !eg.vpn_connected || routeTestFailed ? "bad" : "warn");
     } else if (w.egress_v6) {
       card1Label.textContent = t("card.ip");
       $("egressPrefix").textContent = w.egress_prefix ? blockLabel(w.egress_prefix) : w.egress_v6;
@@ -5203,8 +4902,10 @@
     if (egressMode === "custom") {
       card2Label.textContent = t("card.adapterCustom");
       $("adapterV6").textContent = eg.custom_node || "127.0.0.1:10808";
-      setTag($("warpModeTag"), (eg.custom_type || "SOCKS5").toUpperCase(), "ok");
-      $("adapterSub").textContent = t("ad.pool", { n: eg.custom_pool_count || 1 });
+      setTag($("warpModeTag"), proxyProtocol, protectedConnection ? "ok" : "warn");
+      const attempt = incident.reconnect;
+      $("adapterSub").textContent = attempt ? t("custom.try." + attempt.status, { at: formatTime(attempt.at) })
+        : t(eg.custom_pool_count > 1 ? "custom.pool" : "custom.single", { n: eg.custom_pool_count, node: eg.custom_current_node });
     } else if (egressMode === "tor") {
       card2Label.textContent = t("card.adapterTor");
       $("adapterV6").textContent = eg.tor_target || "127.0.0.1:9050";
@@ -5249,6 +4950,11 @@
     setTag($("adminBadge"), sv.is_admin ? t("tag.admin") : t("tag.user"), sv.is_admin ? "ok" : "");
     setTag($("keeperTag"), sv.keeper_running ? t("tag.running") : t("tag.stopped"), sv.keeper_running ? "ok" : "bad");
     setTag($("guardTag"), sv.guard_running ? t("tag.running") : t("tag.stopped"), sv.guard_running ? "ok" : "warn");
+    const guardTitle = $("guardTag").previousElementSibling;
+    guardTitle.textContent = t(customSelected ? "custom.guard" : "ctl.guard");
+    const guardDesc = guardTitle.parentElement.nextElementSibling;
+    guardDesc.textContent = t(customSelected ? "custom.guardDesc" : "ctl.guardDesc");
+    guardDesc.closest(".ctrl-row").dataset.tip = customSelected ? "reconnectProxy" : "guard";
     setTag($("svcTag"),
       ln.desktop_service_wired && sv.proxy_listening ? t("tag.wired") : ln.desktop_service_wired ? t("tag.proxyDown") : t("tag.direct"),
       ln.desktop_service_wired && sv.proxy_listening ? "ok" : ln.desktop_service_wired ? "bad" : "warn");
@@ -5277,17 +4983,20 @@
     setTag($("pathBadge"), ln.path_wired ? t("tag.pathOk") : t("tag.pathNo"), ln.path_wired ? "ok" : "warn");
 
     // Connection type
-    const vpnSelected = egressMode === "vpn";
     const hopButton = $("btnHop");
-    if (!busyIds.has("btnHop")) hopButton.disabled = off;
+    if (!busyIds.has("btnHop")) {
+      const unavailable = off || (customSelected && !eg.custom_valid);
+      hopButton.disabled = unavailable;
+      hopButton.toggleAttribute("data-unavailable", unavailable);
+    }
     $("btnLaunchDesktop").querySelector(".action-sub").textContent = t(off ? "act.desktopDirect" : "act.desktopSub");
     const hopLabel = hopButton.querySelector(".lbl");
     const hopSubtitle = hopButton.querySelector(".action-sub");
-    hopLabel.dataset.i18n = vpnSelected ? "act.vpn" : "act.hop";
-    hopSubtitle.dataset.i18n = vpnSelected ? "act.vpnSub" : "act.hopSub";
+    hopLabel.dataset.i18n = customSelected ? "act.proxy" : managedTunnel ? "act.wg" : vpnSelected ? "act.vpnOpen" : "act.hop";
+    hopSubtitle.dataset.i18n = customSelected ? "act.proxySub" : vpnSelected ? "act.vpnSub" : "act.hopSub";
     if (!busyIds.has("btnHop")) hopLabel.textContent = t(hopLabel.dataset.i18n);
     hopSubtitle.textContent = t(hopSubtitle.dataset.i18n);
-    hopButton.dataset.tip = vpnSelected ? "modeVpn" : "hop";
+    hopButton.dataset.tip = customSelected ? "reconnectProxy" : vpnSelected ? "modeVpn" : "hop";
     if (!activeModeTab) activeModeTab = egressMode;
     ["warp", "tor", "custom", "clean", "vpn"].forEach((m) => {
       const tab = $("tabMode" + m.charAt(0).toUpperCase() + m.slice(1));
@@ -5299,8 +5008,9 @@
       setTag(badge, t("badge.tor"), eg.tor_active ? "ok" : "warn");
       desc.textContent = eg.tor_active ? t("desc.torOn", { target: eg.tor_target }) : t("desc.torOff");
     } else if (egressMode === "custom") {
-      setTag(badge, t("badge.custom"), "ok");
-      desc.textContent = t("desc.custom", { type: (eg.custom_type || "socks5").toUpperCase(), addr: eg.custom_node || "127.0.0.1:10808" });
+      setTag(badge, t("badge.custom"), protectedConnection ? "ok" : routeTestFailed ? "bad" : "warn");
+      const key = !eg.custom_valid ? "custom.checkFailed" : protectedConnection ? "desc.custom" : "custom.selected";
+      desc.textContent = t(key, { type: proxyProtocol, addr: eg.custom_node });
     } else if (egressMode === "clean") {
       setTag(badge, t("badge.clean"), "ok");
       desc.textContent = t("desc.clean");
@@ -5379,6 +5089,7 @@
     if (node) {
       busyIds.add(btnOrInputId);
       node.disabled = true;
+      node.removeAttribute("data-unavailable");   // busy: show the spinner
       if (labelWhenBusy && labelEl) labelEl.textContent = labelWhenBusy;
     }
     try {
@@ -5419,220 +5130,6 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("modalBg").classList.contains("show")) closeModal();
   });
-
-  /* ---------- Local credits ---------- */
-  let walletSnapshot = null;
-  let walletLoading = false;
-
-  const WALLET_HISTORY_MAX = 16;   // fichas.snapshot() sends at most this many entries
-  const W_USED = new Set(["ip", "spent"]);
-
-  const wClock = (s) => new Intl.DateTimeFormat(LANG, { hour: "numeric", minute: "2-digit" }).format(new Date(s * 1000));
-  function wDayStart(s) { const d = new Date(s * 1000); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; }
-  function wDayName(start) {
-    const days = Math.round((wDayStart(Date.now() / 1000) - start) / 86400);
-    if (days === 0) return t("wallet.today");
-    if (days === 1) return t("wallet.yesterday");
-    const s = new Intl.DateTimeFormat(LANG, { weekday: "long", day: "numeric", month: "long" }).format(new Date(start * 1000));
-    return s.charAt(0).toUpperCase() + s.slice(1);
-  }
-  function wIn(at) {
-    const min = Math.max(1, Math.ceil((at - Date.now() / 1000) / 60));
-    if (min < 60) return t("wallet.inMin", { n: min });
-    const h = Math.floor(min / 60), m = min % 60;
-    return m ? t("wallet.inHourMin", { h, m: String(m).padStart(2, "0") }) : t("wallet.inHour", { h });
-  }
-  function wSetText(id, text) { const n = $(id); if (n.textContent !== text) n.textContent = text; }
-
-  function renderWalletPips(bal, cap, nextRefill) {
-    const box = $("walletPips");
-    const key = [bal, cap, nextRefill ? 1 : 0].join(":");
-    if (box.dataset.key === key) return;
-    box.dataset.key = key;
-    // A gap = a credit still on its way: refilling (a time is known) or held by an IP change in progress.
-    const gap = bal < cap ? (nextRefill ? "next" : "held") : "";
-    if (cap > 40) {   // too many to draw one by one: a plain bar
-      box.className = "w-pips bar";
-      const on = el("div", "w-pip on"), rest = el("div", "w-pip " + gap);
-      on.style.flex = String(bal); rest.style.flex = String(cap - bal);
-      box.replaceChildren(...[on, rest].filter((n) => n.style.flex !== "0"));
-      return;
-    }
-    box.className = "w-pips";
-    box.replaceChildren(...Array.from({ length: cap }, (_, i) =>
-      el("div", "w-pip" + (i < bal ? " on" : i === bal && gap ? " " + gap : ""))));
-  }
-
-  function renderWalletHistory(history, usedToday, truncated, active) {
-    const list = $("walletHistory");
-    const key = JSON.stringify([LANG, usedToday, truncated, active, history, wDayStart(Date.now() / 1000)]);
-    if (list.dataset.key === key) return;
-    list.dataset.key = key;
-    const groups = [];
-    for (const entry of history) {
-      const start = wDayStart(entry.at);
-      if (!groups.length || groups[groups.length - 1].start !== start) groups.push({ start, items: [] });
-      groups[groups.length - 1].items.push(entry);
-    }
-    const today = wDayStart(Date.now() / 1000);
-    const labels = { ip: "wallet.rowIp", spent: "wallet.rowIp", refill: "wallet.rowRefill", bonus: "wallet.rowBonus" };
-    list.replaceChildren(...groups.map((g, gi) => {
-      const used = g.start === today ? usedToday : g.items.filter((e) => W_USED.has(e.kind)).length;
-      const gained = g.items.filter((e) => !W_USED.has(e.kind)).reduce((n, e) => n + (e.amount | 0), 0);
-      // The oldest day may be cut off by the 16-entry limit: don't print a total that could be wrong.
-      const partial = truncated && gi === groups.length - 1 && g.start !== today;
-      const sums = [];
-      if (used) sums.push(t(used === 1 ? "wallet.sumIp1" : "wallet.sumIp", { n: used }));
-      if (gained) sums.push(t("wallet.sumGain", { n: gained }));
-      const head = el("div", "w-day-head");
-      head.append(el("b", null, wDayName(g.start)), el("span", null, partial ? "" : sums.join(" · ")));
-      const rows = el("ol", "w-rows");
-      rows.append(...g.items.map((e) => {
-        const row = el("li", "w-row");
-        const gain = e.kind === "refill" || e.kind === "bonus";
-        const chip = el("span", "w-chip" + (e.kind === "spent" ? " spent" : gain ? " gain" : ""),
-                        e.kind === "ip" ? "IP" : (gain ? "+" : "−") + (e.amount | 0));
-        const time = el("time", null, wClock(e.at));
-        time.dateTime = new Date(e.at * 1000).toISOString();
-        row.append(chip, el("span", "what", t(e.kind === "refill" && e.amount > 1 ? "wallet.rowRefillN" : labels[e.kind] || "wallet.rowIp")), time);
-        return row;
-      }));
-      const li = el("li");
-      li.append(head, rows);
-      return li;
-    }));
-  }
-
-  function renderWalletHow(active, cap) {
-    const items = active
-      ? [["hop", "wallet.h1a"], ["rotate", "wallet.h2a"], ["activity", "wallet.h3a"], ["plug", "wallet.h4a"]]
-      : [["hop", "wallet.h1m"], ["lock", "wallet.h2m"], ["plug", "wallet.h3m"], ["target", "wallet.h4m"]];
-    const box = $("walletHow");
-    const key = JSON.stringify([LANG, active, cap]);
-    wSetText("walletHowTitle", t(active ? "wallet.howActive" : "wallet.howMeasuring"));
-    if (box.dataset.key === key) return;
-    box.dataset.key = key;
-    box.replaceChildren(...items.map(([icon, k]) => {
-      const li = el("li");
-      li.style.setProperty("--icon", `var(--i-${icon})`);
-      const txt = el("div");
-      txt.append(el("b", null, t(k, { cap })), el("span", null, t(k + "d", { cap })));
-      li.append(txt);
-      return li;
-    }));
-  }
-
-  function renderWallet() {
-    const data = walletSnapshot;
-    const ok = data?.ok === true;
-    const active = ok && !!data.active;
-    const cap = active ? Math.max(0, data.capacity | 0) : 0;
-    const bal = active ? Math.max(0, Math.min(cap, data.balance | 0)) : 0;
-    const empty = active && bal === 0;
-    const queued = active && !!state?.fichas_wait;
-    const view = $("walletView");
-    view.classList.toggle("measuring", !active);
-    view.classList.toggle("w-out", empty);
-
-    const tag = $("walletTag");
-    tag.hidden = !ok;
-    if (ok) wSetText("walletTag", t(!active ? "wallet.tagMeasuring" : queued ? "wallet.tagWaiting"
-                                    : empty ? "wallet.tagEmpty" : "wallet.tagActive"));
-    wSetText("walletMessage", t(!data ? "wallet.loading" : !ok ? "wallet.error" : active ? "wallet.active" : "wallet.measuring", { cap }));
-    $("walletContact").hidden = !active;
-    $("walletContact").classList.toggle("btn-primary", empty);
-    $("walletMessage").hidden = queued;   // the queue notice below says it better
-    for (const id of ["walletMain", "walletFacts", "walletLower"]) $(id).hidden = !ok;
-    if (!ok) { $("walletQueue").hidden = true; return; }
-
-    const now = Date.now() / 1000;
-    const history = Array.isArray(data.history) ? data.history : [];
-    const usedToday = Math.max(0, data.used_today | 0);
-    const truncated = history.length >= WALLET_HISTORY_MAX;
-    const nextRefill = active ? (data.next_refill | 0) : 0;
-
-    // Big counter: credits left (active) or new shared IPs today (measuring)
-    wSetText("walletNum", String(active ? bal : usedToday));
-    wSetText("walletCap", active ? "/ " + cap : "");
-    wSetText("walletNumLbl", t(active ? "wallet.numActive" : usedToday === 1 ? "wallet.numMeasuring1" : "wallet.numMeasuring"));
-    $("walletMeter").hidden = !active;
-    $("walletPhases").hidden = active;
-    if (active) {
-      renderWalletPips(bal, cap, nextRefill);
-      wSetText("walletLeft", t("wallet.left", { n: bal, cap }));
-      wSetText("walletRefillLbl", nextRefill ? t("wallet.refill") : "");
-      wSetText("walletRefill", nextRefill ? wIn(nextRefill) : t(bal >= cap ? "wallet.full" : "wallet.changing"));
-      wSetText("walletRefillAt", nextRefill ? "· " + wClock(nextRefill) : "");
-    }
-
-    const queue = $("walletQueue");
-    queue.hidden = !queued;
-    if (queued) {
-      const when = nextRefill ? `${wIn(nextRefill)} · ${wClock(nextRefill)}` : t("wallet.soon");
-      const key = LANG + when;
-      if (queue.dataset.key !== key) {
-        queue.dataset.key = key;
-        const txt = el("span", null, t("wallet.queue") + " ");
-        txt.append(el("b", null, when));
-        queue.replaceChildren(txt);
-      }
-    }
-
-    // Facts strip
-    const weekStart = wDayStart(now) - 6 * 86400;
-    const weekUsed = Math.max(usedToday, history.filter((e) => W_USED.has(e.kind) && e.at >= weekStart).length);
-    const weekExact = !truncated || history[history.length - 1].at < weekStart;
-    // Average over the days on record (up to 7), so a fresh install isn't divided by a full week.
-    const oldestDay = history.length ? wDayStart(history[history.length - 1].at) : wDayStart(now);
-    const weekDays = Math.min(7, Math.round((wDayStart(now) - oldestDay) / 86400) + 1);
-    const lastIp = history.find((e) => W_USED.has(e.kind));
-    const gainedToday = history.filter((e) => !W_USED.has(e.kind) && e.at >= wDayStart(now)).reduce((n, e) => n + (e.amount | 0), 0);
-    const facts = [
-      active ? [t("wallet.fToday"), String(usedToday), t("wallet.fIps")] : [t("wallet.fWeek"), weekUsed + (weekExact ? "" : "+"), t("wallet.fIps")],
-      active ? [t("wallet.fWeek"), weekUsed + (weekExact ? "" : "+"), t("wallet.fIps")] : [t("wallet.fAvg"), weekExact ? (weekUsed / weekDays).toLocaleString(LANG, { maximumFractionDigits: 1 }) : "—", t("wallet.fPerDay")],
-      [t("wallet.fLast"), lastIp ? timeAgo(lastIp.at) : t("wallet.fNone"), lastIp ? wClock(lastIp.at) : ""],
-      active ? [t("wallet.fRefilled"), gainedToday ? "+" + gainedToday : "0", t("wallet.fCredits")] : [t("wallet.fLimit"), t("wallet.fNoLimit"), ""],
-    ];
-    const dl = $("walletFacts");
-    const fkey = JSON.stringify(facts);
-    if (dl.dataset.key !== fkey) {
-      dl.dataset.key = fkey;
-      dl.replaceChildren(...facts.map(([label, value, small]) => {
-        const d = el("div"), dd = el("dd", null, value);
-        if (small) dd.append(el("small", null, small));
-        d.append(el("dt", null, label), dd);
-        return d;
-      }));
-    }
-
-    // Price by hour (#walletHours) stays hidden: fichas.snapshot() doesn't send hourly prices yet.
-    // How to fill it is written next to its markup.
-
-    // Activity by day + how it works
-    renderWalletHistory(history, usedToday, truncated, active);
-    const emptyNote = $("walletEmpty");
-    emptyNote.hidden = history.length > 0;
-    wSetText("walletEmpty", t(active ? "wallet.empty" : "wallet.emptyMeasuring"));
-    $("walletMore").hidden = !truncated;
-    wSetText("walletMore", t("wallet.more", { n: WALLET_HISTORY_MAX }));
-    renderWalletHow(active, cap);
-  }
-
-  async function loadWallet() {
-    const a = api();
-    renderWallet();
-    if (!a?.fichas_status || walletLoading) return;
-    walletLoading = true;
-    try { walletSnapshot = await a.fichas_status(); }
-    catch (e) { walletSnapshot = { ok: false }; }
-    finally { walletLoading = false; }
-    const tabOn = !!(walletSnapshot && walletSnapshot.ok && walletSnapshot.active);
-    const wasHidden = $("walletTabBtn").hidden;
-    $("walletTabBtn").hidden = !tabOn;
-    if (!tabOn && document.body.dataset.view === "wallet") setView("simple", false);
-    else if (tabOn && wasHidden && storedView() === "wallet") setView("wallet", false);   // reopen where the user left it
-    renderWallet();
-  }
 
   /* ---------- Ranking (opt-in; Python side: src/rank.py) ---------- */
   const RK = { kind: "nocache", period: "week", status: null, board: null, boards: {}, loadingBoard: false, me: null, fun: null, seq: 0, linkTimer: null, linkUntil: 0, settings: false };
@@ -6023,7 +5520,6 @@
   selectTab(activeTab);
 
   viewButtons.forEach((b) => { b.onclick = () => setView(b.dataset.setView); });
-  $("showWallet").onclick = () => setView("wallet");
   $("btnShowAdvanced").onclick = () => setView("advanced");
   document.querySelectorAll("[data-url]").forEach((a) => {
     a.addEventListener("click", (e) => {
@@ -6359,14 +5855,18 @@
 
   $("btnLaunchDesktop").onclick = () => runAction("btnLaunchDesktop", () => api().launch_desktop(), t("act.desktopBusy"));
   $("btnLaunchCli").onclick = () => runAction("btnLaunchCli", () => api().launch_cli(), t("act.cliBusy"));
+  window.openVpnSettings = () => {
+    setView("advanced");
+    pickMode("vpn");
+    $("tabModeVpn").scrollIntoView({ block: "nearest" });
+  };
   $("btnHop").onclick = () => {
-    if (state?.egress?.mode === "vpn") {
-      setView("advanced");
-      pickMode("vpn");
-      $("tabModeVpn").scrollIntoView({ block: "nearest" });
+    const route = state?.egress || {};
+    if (route.mode === "vpn" && route.vpn_id === "wireguard") {
+      window.openVpnSettings();
       return;
     }
-    runAction("btnHop", () => api().hop_now(), t("act.hopBusy"));
+    runAction("btnHop", () => api().hop_now(), t(route.mode === "custom" ? "act.proxyBusy" : route.mode === "vpn" ? "act.vpnOpen" : "act.hopBusy"));
   };
   $("btnWarpToggle").onclick = () => {
     const conn = state && state.warp && state.warp.connected;
@@ -6470,7 +5970,6 @@
     if (lang === LANG) { renderLangPick(); return; }
     LANG = lang;
     applyStrings();
-    renderWallet();
     ["healthIssues", "healthLastErr", "logBox", "noticeList"].forEach((id) => { $(id).dataset.key = ""; });
     if (state) renderState(state);
     if (lastTokenStats) renderTokenStats(lastTokenStats);
@@ -6976,12 +6475,6 @@
     }
 
     $("btnReport").onclick = openReport;
-    $("walletContact").onclick = () => {
-      if (sending) return;
-      const description = $("reportDesc");
-      if (!description.value.trim()) description.value = t("wallet.contactDraft");
-      openReport();
-    };
     $("masterSwitch").onclick = () => {
       const turnOff = !$("masterSwitch").classList.contains("off");
       const go = () => runAction("masterSwitch", () => api().set_openhop_on(!turnOff),
@@ -7024,9 +6517,6 @@
     loadAppSettings();
     loadUpdateState();
     loadNotices();
-    const refreshWallet = () => { if (document.body.dataset.view === "wallet" && !document.hidden) loadWallet(); };
-    loadWallet();   // always once: it decides whether the Credits tab shows at all
-    setInterval(refreshWallet, 15000);
     setInterval(loadNotices, 60000);
     setInterval(loadAppSettings, 30000);
     setInterval(loadUpdateState, 60000);

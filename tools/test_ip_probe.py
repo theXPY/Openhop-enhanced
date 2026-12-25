@@ -256,6 +256,52 @@ with LOG.open("a", encoding="utf-8") as f:
 wall, sessions = g._read_new_log_bytes(state)
 check("a limit line with no chat -> still a wall (as before)", wall and sessions == [], f"{wall} {sessions}")
 
+# ---- chats nobody uses any more get no new IPs and no 'continue' (4.1.0: they were helped for days)
+NOW = time.time()
+ms = lambda hours_ago: int((NOW - hours_ago * 3600) * 1000)   # noqa: E731
+LIMIT = json.dumps({"outcome": "failed", "error": {"type": "provider.free-limit"}})
+con = sqlite3.connect(DB)
+for sid in ("ses_old", "ses_fresh", "ses_worked"):
+    con.execute("INSERT INTO session_v2 VALUES (?,'x','C:\\\\x','build',NULL,NULL,NULL,1)", (sid,))
+rows = [
+    # left weeks ago: only openhop's 'continue' (and its failures) since
+    ("ses_old", "user", ms(300), json.dumps({"text": "build my site"})),
+    ("ses_old", "idle", ms(299), json.dumps({"outcome": "succeeded"})),
+    ("ses_old", "user", ms(0.1), json.dumps({"text": "continue", "files": []})),
+    ("ses_old", "idle", ms(0.1), LIMIT),
+    # the user wrote 10 minutes ago and hit the limit
+    ("ses_fresh", "user", ms(0.17), json.dumps({"text": "fix the bug"})),
+    ("ses_fresh", "idle", ms(0.16), LIMIT),
+    # typed 5 h ago, but a 'continue' an hour ago let it work: still in use
+    ("ses_worked", "user", ms(5), json.dumps({"text": "long task"})),
+    ("ses_worked", "user", ms(1), json.dumps({"text": "continue", "files": []})),
+    ("ses_worked", "idle", ms(0.9), json.dumps({"outcome": "succeeded"})),
+    ("ses_worked", "idle", ms(0.05), LIMIT),
+]
+for i, (sid, typ, t, data) in enumerate(rows):
+    con.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)", (f"st{i}", sid, typ, 1000 + i, t, t, data))
+con.commit()
+con.close()
+check("stale: only the chat left long ago counts as unused (no messages at all -> kept)",
+      g._stale_chats(["ses_old", "ses_fresh", "ses_worked", "ses_user1"], NOW) == {"ses_old"},
+      str(g._stale_chats(["ses_old", "ses_fresh", "ses_worked", "ses_user1"], NOW)))
+st = {"pending": {"ses_old": 1, "ses_fresh": 1, "ses_worked": 1}, "resumed": {}, "last_ok_hop": NOW}
+check("stale: the old chat gets no 'continue', the ones in use do",
+      sorted(g._resumable(st)) == ["ses_fresh", "ses_worked"], str(g._resumable(st)))
+logged_stale = []
+_al, g.append_log = g.append_log, (lambda f, msg: logged_stale.append(msg))
+g._stale_checked = 0.0
+st = {"pending": {"ses_old": 1}, "next_address_at": 5, "probe_spent": 3.0}
+g._forget_stale_waiting(st, NOW)
+check("stale: an old chat stops waiting, and with none left openhop stops looking for addresses",
+      st["pending"] == {} and "next_address_at" not in st and "probe_spent" not in st and logged_stale, str(st))
+st = {"pending": {"ses_fresh": 1}}
+g._stale_checked = 0.0
+g._forget_stale_waiting(st, NOW)
+check("stale: a chat in use keeps waiting", st["pending"] == {"ses_fresh": 1}, str(st))
+g.append_log = _al
+g._stale_checked = 0.0
+
 # ---- the guard's main loop, tick by tick: used-up IPs (found by the test chat) -> next address; works -> stop
 clock = [1_800_000_000.0]
 g.time.time = lambda: clock[0]
@@ -354,6 +400,22 @@ check("wait: tested again once the time was up (>= 60 s later)", len(tests_at) =
       str([round(t - t0) for t in tests_at]))
 check("wait: then 'continue' once to the waiting chat", sent == [["ses_user1"]], str(sent))
 check("wait: nothing left waiting", "wait_back_until" not in STATE and "ses_user1" not in STATE["pending"], str(STATE))
+
+# ---- main loop: the test chat found the IP used up, but no chat is waiting any more -> no next address
+rotations.clear()
+logged.clear()
+ticks[0] = 0
+MAX_TICKS[0] = 30
+t0 = clock[0]
+STATE.clear()
+STATE.update({"pending": {}, "resumed": {}, "last_hop": int(t0) - 20, "last_ok_hop": t0 - 20,
+              "probe_spent": t0 - 20, "failed_hops": 1, "current": "8.8.8.8", "offset": 0})
+try:
+    g.main()
+except Stop:
+    pass
+check("nobody waiting: a used-up IP doesn't start a hunt for the next one", rotations == [] and "probe_spent" not in STATE,
+      f"{len(rotations)} rotations; log: {logged[-4:]}")
 
 print(f"{sum(res)}/{len(res)} passed")
 sys.exit(0 if all(res) else 1)

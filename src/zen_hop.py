@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-import fichas
+import pacing
 from ouc_common import (
     L,
     find_warp_cli,
@@ -30,13 +30,11 @@ def main() -> int:
     print(f"old /64: {old_v6 or '?'}")
     print("-- rotating (keeper paused) --")
 
-    with fichas.address_change("warp") as change:
-        if change.retry_at:
-            print(fichas.waiting_message(), file=sys.stderr)
-            return 1
-        with keeper_pause_ctx("zen-hop", seconds=180):
-            new_v6 = hop_once(warp_bin, max_reg_tries=5)
-        change.used = bool(new_v6 and normalize_v6_64(new_v6) != normalize_v6_64(old_v6))
+    if pacing.next_address_at("warp"):
+        print(pacing.busy_message(), file=sys.stderr)
+        return 1
+    with keeper_pause_ctx("zen-hop", seconds=180):
+        new_v6 = hop_once(warp_bin, max_reg_tries=5)
 
     if not new_v6:
         print("-- registration/tunnel failed — keeper will keep retrying --")

@@ -333,6 +333,30 @@ def heartbeat_ages() -> dict:
     return out
 
 
+def sign_in_tasks() -> dict:
+    """What each sign-in task runs, next to this program. A task for another program (an exe moved or deleted, a
+    Python on the PC) "starts" without a worker coming up (reports 20261129-0427, 20261129-1747, 20261130-1835)."""
+    out = {"this_program": sys.executable}
+    if sys.platform != "win32":
+        return out
+    for name, task in (("keeper", "openhop-Keeper"), ("guard", "openhop-Guard")):
+        try:
+            res = subprocess.run(["schtasks", "/Query", "/TN", task, "/XML"], capture_output=True, text=True,
+                                 errors="replace", timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception as exc:
+            out[name] = f"couldn't ask Windows: {type(exc).__name__}"
+            continue
+        if res.returncode != 0:
+            out[name] = "no task"
+            continue
+        command = re.search(r"<Command>(.*?)</Command>", res.stdout or "", re.S)
+        arguments = re.search(r"<Arguments>(.*?)</Arguments>", res.stdout or "", re.S)
+        program = command.group(1).strip().strip('"') if command else ""
+        exists = "exists" if program and Path(program).is_file() else "MISSING"
+        out[name] = f"{program} {arguments.group(1).strip() if arguments else ''} ({exists})".strip()
+    return out
+
+
 def opencode_errors(limit: int = 80) -> list[str]:
     lines = _tail(OPENCODE_LOG, 6000, max_bytes=4_000_000)
     errs = [ln for ln in lines if "ERROR" in ln]
@@ -742,6 +766,7 @@ def collect(extra: dict | None = None, live: bool = True) -> dict:
     if tor is not None:
         parts.append(_section("Tor (does openhop control it? used-up exits skipped?)", _fmt_kv(tor)))
     parts.append(_section("Background workers (heartbeat age)", _fmt_kv(hb)))
+    parts.append(_section("Sign-in tasks (what Windows runs for each worker)", _fmt_kv(sign_in_tasks())))
     if settings:
         parts.append(_section("App settings", _fmt_kv({k: v for k, v in settings.items() if not isinstance(v, (dict, list))})))
     if extra:

@@ -152,6 +152,14 @@ class NoRealIpError(ConnectionRefusedError):
     """The only way out for OpenCode would be the user's own IP. Never fall back to a direct connection."""
 
 
+class CustomProxyUnavailable(ConnectionRefusedError):
+    """The user's proxy failed. Keep the request on the selected route."""
+
+
+class VpnUnavailable(NoRealIpError):
+    """OpenCode is waiting for the selected VPN."""
+
+
 NO_REAL_IP_REASON = (
     "openhop: WARP isn't protecting the connection right now, so OpenCode was not sent out with your "
     "own IP. openhop is reconnecting WARP - try again in a minute"
@@ -397,10 +405,11 @@ def _open_upstream(
 
     try:
         from proxy_chain import get_egress_config
-        vpn_cfg = get_egress_config()
+        cfg = get_egress_config()
     except Exception:
-        vpn_cfg = {}
-    if vpn_cfg.get("mode") == "vpn":
+        cfg = {}
+    mode = cfg.get("mode")
+    if mode == "vpn":
         # A VPN app the user has (Norton, Proton VPN, ...). Outside the try below on purpose: its
         # "except Exception: pass" would turn the refusal into a WARP connection.
         try:
@@ -411,32 +420,30 @@ def _open_upstream(
                     or clean_host.endswith(".opencode.com")):
                 # The VPN is off or changing server: don't send OpenCode out with the user's own IP
                 # (that IP is the one that hit the limit). It works again as soon as the VPN is back.
-                raise NoRealIpError(f"VPN '{vpn_cfg.get('vpn_id')}' isn't connected ({exc}); "
-                                    "not sending OpenCode out with your own IP")
+                raise VpnUnavailable("Selected VPN unavailable - reconnect it in your VPN app") from exc
             sock = socket.create_connection((clean_host, port), timeout=8.0)
             sock.settimeout(None)
             return sock
 
-    try:
-        from proxy_chain import get_egress_config, open_multi_egress_upstream
-        cfg = get_egress_config()
-        if cfg.get("mode") in ("tor", "custom"):
-            try:
-                return open_multi_egress_upstream(
-                    host,
-                    port,
-                    lambda h, p: _open_warp_direct(h, p, warp_state),
-                )
-            except NoRealIpError:
-                raise
-            except Exception as exc:
-                is_strict = os.environ.get("OUC_STRICT_PROXY") == "1" or (LANE_DIR / "strict_proxy.flag").is_file()
-                if is_strict:
-                    raise ConnectionRefusedError(f"Multi-egress ({cfg.get('mode')}) upstream error: {exc}")
-                # Fall back to resilient direct path if upstream proxy dropped
-                return _open_warp_direct(clean_host, port, warp_state)
-    except Exception:
-        pass
+    if mode == "custom":
+        from proxy_chain import open_multi_egress_upstream
+        try:
+            return open_multi_egress_upstream(host, port, None)
+        except OSError as exc:
+            reason = str(exc).lower()
+            authentication = " 407 " in reason or "authentication failed" in reason
+            text = "Custom proxy authentication failed" if authentication else "Custom proxy unavailable"
+            raise CustomProxyUnavailable(text) from exc
+
+    if mode == "tor":
+        try:
+            from proxy_chain import open_multi_egress_upstream
+            return open_multi_egress_upstream(host, port, lambda h, p: _open_warp_direct(h, p, warp_state))
+        except NoRealIpError:
+            raise
+        except Exception as exc:
+            if _is_strict():
+                raise ConnectionRefusedError(f"Multi-egress ({mode}) upstream error: {exc}") from exc
 
     return _open_warp_direct(clean_host, port, warp_state)
 
@@ -483,6 +490,9 @@ def _make_handler(warp_state: _WarpState):
                         return
                 try:
                     upstream = _open_upstream(host, port, warp_state)
+                except (CustomProxyUnavailable, VpnUnavailable) as exc:
+                    self._send_err(503, str(exc))
+                    return
                 except Exception as exc:
                     if isinstance(exc, NoRealIpError):
                         _friendly_reason(host, exc, strict=True)  # logs it
@@ -524,6 +534,9 @@ def _make_handler(warp_state: _WarpState):
 
             try:
                 upstream = _open_upstream(host, port, warp_state)
+            except (CustomProxyUnavailable, VpnUnavailable) as exc:
+                self._send_err(503, str(exc))
+                return
             except Exception as exc:
                 if isinstance(exc, NoRealIpError):
                     _friendly_reason(host, exc, strict=True)  # logs it

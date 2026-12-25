@@ -164,7 +164,7 @@ def mock_state(kind: str, mode: str) -> dict:
         "egress": {"mode": mode, "warp_scope": "isolated",
                    "auto_tor_until": (now // 86400 + 1) * 86400 + 3900 if kind == "autotor" and mode == "tor" else 0, "tor_active": mode == "tor", "tor_running": mode == "tor",
                    "tor_target": "127.0.0.1:9050" if mode == "tor" else "Not running",
-                   "custom_proxy": "185.12.40.7:8000:user1:pass1\n185.12.40.8:8000:user1:pass1\n185.12.40.9:8000:user1:pass1", "custom_type": "http", "custom_pool_count": 3, "custom_node": "185.12.40.7:8000",
+                   "custom_proxy": "185.12.40.7:8000:user1:pass1\n185.12.40.8:8000:user1:pass1\n185.12.40.9:8000:user1:pass1", "custom_type": "http", "custom_valid": True, "custom_pool_count": 3, "custom_node": "185.12.40.7:8000",
                    "custom_current_node": "185.12.40.7:8000 (#1/3)",
                    "clean_endpoints": ["162.159.192.1:2408", "162.159.193.5:2408", "188.114.97.3:500"],
                    "vpn_id": ("wireguard" if VPN_STATE.startswith("wg") else "norton") if mode == "vpn" else "",
@@ -356,7 +356,7 @@ def main() -> int:
                     default="ok", help="autotor: use with --mode tor (openhop switched to Tor by itself)")
     ap.add_argument("--mode", choices=("warp", "tor", "custom", "clean", "vpn"), default="warp", help="connection type")
     ap.add_argument("--vpn", choices=("on", "off", "wait", "wg", "wgauto"), default="on", help="with --mode vpn: VPN state")
-    ap.add_argument("--view", choices=("simple", "advanced", "wallet", "ranking"), default=None,
+    ap.add_argument("--view", choices=("simple", "advanced", "ranking"), default=None,
                     help="default: advanced when --tab is given (logs are Advanced-only), otherwise simple")
     ap.add_argument("--tab", default=None, help="log tab to open: guard | keeper | opencode | blacklist")
     ap.add_argument("--page", choices=("index", "notify", "tray"), default="index")
@@ -385,8 +385,6 @@ def main() -> int:
     ap.add_argument("--lang", choices=("en", "es"), default="en", help="UI language (what Python would pass in)")
     ap.add_argument("--rank", choices=("in", "out", "review"), default="in",
                     help="ranking view: joined / not joined / joined but in review (use with --view ranking)")
-    ap.add_argument("--wallet", choices=("measuring", "active", "waiting"), default="measuring",
-                    help="credits: measurement only, credits active, or waiting for a refill")
     ap.add_argument("--out", default=str(pathlib.Path(tempfile.gettempdir()) / "openhop_preview.png"))
     args = ap.parse_args()
     TURBO_MOCK["synced"] = TURBO_MOCK["last_ok"] = time.time() - 240   # "up to date · 4 min ago"
@@ -407,7 +405,6 @@ def main() -> int:
     VPN_STATE = args.vpn
     state = localize(mock_state(args.state, args.mode), args.lang)
     state["version"] = args.version or _own_version()
-    state["fichas_wait"] = args.wallet == "waiting"
     settings = {
         "close_to_tray": True, "start_with_windows": True, "notify_problems": True, "notify_hops": True,
         "notify_updates": False, "desktop_brand": True, "hide_limit_banner": True, "auto_update": True, "share_usage": True, "auto_tor": True, "turbo": args.turbo != "off", "new_chat_on_limit": True,
@@ -432,11 +429,11 @@ def main() -> int:
         "window.pywebview = { api: new Proxy({ get_state: async () => (%s), "
         "get_app_settings: async () => (%s), get_update_state: async () => (%s), "
         "get_token_stats: async () => (%s), get_notices: async () => (%s), detect_vpns: async () => (%s), "
-        "fichas_status: async () => (%s), %s }, "
+        "%s }, "
         "{ get: (o, k) => o[k] || (async () => ({ ok: true, message: 'mock' })) }) };</script>"
         % (json.dumps(view), json.dumps(state), json.dumps(settings),
            json.dumps(update), json.dumps(tokens), json.dumps(localize(mock_notices(args.notices, args.lang), args.lang)),
-           mock_vpns(), json.dumps(mock_wallet(args.wallet)), mock_rank(args.rank))
+           mock_vpns(), mock_rank(args.rank))
     )
     html = html.replace('/*OPENHOP_LANG*/"en"', json.dumps(args.lang), 1)
     # A screenshot is one frame: with transitions on, Edge can capture the status card and switches halfway
@@ -480,30 +477,6 @@ def main() -> int:
         return 0
     shoot(edge, html, args.size, args.out, args.scale)
     return 0
-
-
-def mock_wallet(kind: str) -> dict:
-    now = int(time.time())
-    active = kind != "measuring"
-    used = "spent" if active else "ip"
-    # Today (minutes ago), yesterday and two days ago, so the activity shows its day groups.
-    # Same-day entries stay on today's date as long as the preview runs after ~01:30 local time.
-    day = 86400
-    history = [(used, 1, 5 * 60), (used, 1, 54 * 60), (used, 1, 72 * 60),
-               (used, 1, day + 2 * 3600), (used, 1, day + 3 * 3600), (used, 1, day + 3 * 3600 + 40 * 60),
-               (used, 1, day + 6 * 3600), (used, 1, 2 * day + 4 * 3600), (used, 1, 2 * day + 5 * 3600)]
-    if active:
-        history += [("bonus", 2, 36 * 60), ("refill", 1, 84 * 60), ("refill", 1, day + 60 * 60),
-                    ("refill", 2, day + 5 * 3600)]
-        if kind == "waiting":
-            history += [("spent", 1, 12 * 60), ("spent", 1, 18 * 60)]
-    history.sort(key=lambda h: h[2])
-    result = {"ok": True, "active": active,
-              "used_today": sum(1 for k, _, ago in history if k in ("ip", "spent") and ago < 72 * 60 + 1),
-              "history": [{"kind": k, "amount": n, "at": now - ago} for k, n, ago in history][:16]}
-    if active:
-        result.update(balance=0 if kind == "waiting" else 6, capacity=12, next_refill=now + 24 * 60)
-    return result
 
 
 def mock_rank(kind: str) -> str:

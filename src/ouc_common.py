@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Iterator
 
 APP_NAME = "openhop"
-VERSION = "4.0.3"
+VERSION = "4.1.0"
 BRAND = "openhop"
 # Before 3.0 the app was called "Opencode Unlimited". These names are only used to migrate old installs
 # and to recognise (and clean up) what an old version left behind.
@@ -905,6 +905,9 @@ def get_egress_v6(timeout: float = 6.0) -> str:
         if info.get("warp") in ("on", "plus"):
             return info.get("ip", "")
         return ""
+    if mode == "custom":
+        from proxy_chain import custom_proxy_exit_ip
+        return custom_proxy_exit_ip(timeout)
     if mode == "vpn":
         # A VPN app (Norton, Proton VPN, ...): ask through its own adapter, never the plain connection.
         try:
