@@ -1,1 +1,2 @@
-# Enhanced Open Source https://openhop.cfd/
+# Open Source https://openhop.cfd/
+All credits to original project, here is a enhanced improved version. 
